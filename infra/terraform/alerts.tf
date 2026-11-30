@@ -43,7 +43,35 @@ resource "google_monitoring_alert_policy" "job_failed" {
   }
 
   documentation {
-    content   = "A run of the daily check-in failed, so the day's summary email may not come (the final check-in tries every 30 minutes until before the next cycle). The private site's System page shows the day; the check-in's logs in Cloud Run say why."
+    content   = "A run of the daily check-in failed, so the day's summary email may not come (the next day's 13:47 IST watchdog sends a missed summary late). The private site's System page shows the day; the check-in's logs in Cloud Run say why."
+    mime_type = "text/markdown"
+  }
+}
+
+# The check-in couldn't even start: the cycle's call to run it failed (the cycle logs `checkin-failed` and carries
+# on), or the watchdog's schedule was refused. Either way no summary comes, and no check-in run exists to fail, so
+# the alert above stays quiet (2026-11-29: a missing permission stopped every start, and nothing said so).
+resource "google_monitoring_alert_policy" "checkin_not_started" {
+  display_name          = "lei-commons: the daily check-in couldn't start"
+  combiner              = "OR"
+  notification_channels = [google_monitoring_notification_channel.owner.id]
+
+  conditions {
+    display_name = "A start of the check-in failed"
+    condition_matched_log {
+      filter = "(resource.type=\"workflows.googleapis.com/Workflow\" AND jsonPayload.event=\"checkin-failed\") OR (resource.type=\"cloud_scheduler_job\" AND resource.labels.job_id=\"checkin-watchdog\" AND severity>=ERROR)"
+    }
+  }
+
+  alert_strategy {
+    notification_rate_limit {
+      period = "3600s"
+    }
+    auto_close = "1800s"
+  }
+
+  documentation {
+    content   = "The daily check-in couldn't be started (by the cycle or by its 13:47 IST watchdog), so the day's summary email won't come. The cycle itself carries on. A session can read why with status.yml."
     mime_type = "text/markdown"
   }
 }

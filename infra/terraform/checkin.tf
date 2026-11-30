@@ -71,6 +71,18 @@ resource "google_cloud_run_v2_job" "checkin" {
   depends_on = [google_project_service.apis]
 }
 
+# The cycle and the watchdog start the check-in with its stage as an argument, which needs run.jobs.runWithOverrides;
+# the workflow identity's project-wide run.invoker doesn't include it (2026-11-29: every start was refused). Granted on
+# this one job only, like the site's overrides on ingest-gleif and load-db (cycle.tf).
+resource "google_cloud_run_v2_job_iam_member" "workflow_runs_checkin" {
+  count = var.cycle_enabled ? 1 : 0
+
+  location = var.region
+  name     = google_cloud_run_v2_job.checkin[0].name
+  role     = "roles/run.jobsExecutorWithOverrides"
+  member   = "serviceAccount:${google_service_account.sa["workflow"].email}"
+}
+
 resource "google_cloud_scheduler_job" "checkin_watchdog" {
   count = var.cycle_enabled ? 1 : 0
 
