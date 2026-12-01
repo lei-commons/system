@@ -4,11 +4,12 @@ import io
 import json
 import tarfile
 from collections import Counter
+from datetime import date
 
 import pytest
 
 from lc_ingest.gleif import Skip
-from lc_ingest.owner_supplied import (INDIA_MCA, IntakeEmpty, fetch_for, locate_for, mca_read, mca_record, tidy)
+from lc_ingest.owner_supplied import (INDIA_MCA, IntakeEmpty, fetch_for, locate_for, mca_date, mca_read, mca_record, tidy)
 from lc_ingest.pipeline import map_records
 from lc_core.allowlist import AllowList
 from lc_core.directory_id import mint
@@ -119,6 +120,16 @@ def test_struck_off_llp_and_foreign_company_records():
     llp = INDIA_MCA.record(rows["AAA-1234"])
     assert llp["legalForm"] == "Limited Liability Partnership" and llp["legalAddress"] == {"region": "Karnataka", "country": "IN"}
     assert INDIA_MCA.record(rows["F01234"])["legalForm"] == "Foreign company (Branch Office)"
+
+
+def test_mca_s_unknown_and_impossible_registration_dates_are_left_empty():
+    today = date(2026, 12, 1)
+    assert mca_date("2016-01-05", today) == "2016-01-05"
+    assert mca_date("1111-11-11", today) is None  # MCA's "not known"
+    assert mca_date("2027-03-01", today) is None  # after today
+    assert mca_date("", today) is None and mca_date("not a date", today) is None
+    r = mca_record({"kind": "company", "id": "U12345MH2016PTC123456", "name": "X", "registered": "1111-11-11"})
+    assert "incorporationDate" not in r or r["incorporationDate"] is None
 
 
 def test_a_row_without_a_valid_identifier_or_name_is_skipped():

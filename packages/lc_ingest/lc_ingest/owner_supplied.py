@@ -29,6 +29,7 @@ import os
 import re
 import tarfile
 from collections import Counter
+from datetime import date, datetime, timezone
 
 from lc_core.directory_id import mint
 
@@ -106,6 +107,9 @@ IDS = {"company": re.compile(r"[UL]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}"), "llp": re.
        "foreign-company": re.compile(r"F\d{5}")}
 ID_COLUMN = {"company": "cin", "llp": "llpin", "foreign-company": "fcrn"}
 PIN = re.compile(r"(?<!\d)(\d{6})(?!\d)")
+# MCA writes 11-11-1111 where it doesn't know a company's registration date (2,289 companies in the 2026-11-27
+# master, nearly all struck off or inactive; their CINs' year doesn't give the date either). Not a date: left empty.
+UNKNOWN_DATES = {"1111-11-11"}
 
 
 def _members(f, folder: str):
@@ -218,6 +222,19 @@ def mca_class(v: str) -> str:
     return _title(v)
 
 
+def mca_date(value, today: date | None = None) -> str | None:
+    """A registration date, or None for MCA's "not known" (``UNKNOWN_DATES``) and a date after today: a date that
+    can't be right is left out rather than published, and never guessed."""
+    value = _clean(value)
+    if not value or value in UNKNOWN_DATES:
+        return None
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return None if day > (today or datetime.now(timezone.utc).date()) else value
+
+
 def mca_record(row: dict) -> dict:
     kind, ident, name = row.get("kind"), _clean(row.get("id")), _clean(row.get("name"))
     if kind not in IDS or not IDS[kind].fullmatch(ident) or not name:
@@ -237,7 +254,7 @@ def mca_record(row: dict) -> dict:
         "registrationNumber": ident,
         "legalStatus": (_clean(row.get("status")) or None) if row.get("master")
         else ("Struck Off" if row.get("struckOff") else None),
-        "incorporationDate": _clean(row.get("registered")) or None,
+        "incorporationDate": mca_date(row.get("registered")),
         "industryCodes": [activity] if activity else [],
         "legalAddress": _address(addressLines=[address] if address else [], region=_title(row.get("state", "")),
                                  postalCode=pins[-1] if pins else "",
