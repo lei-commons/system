@@ -30,6 +30,15 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v2
       - name: Daily cycle, last five runs
         run: gcloud workflows executions list daily-cycle --location "$REGION" --limit 5 --format='table(name.basename(),state,startTime,endTime)' || true
+      - name: Where each failed run of the last ten stopped (step names, error tags and codes only; never a message)
+        run: |
+          for id in $(gcloud workflows executions list daily-cycle --location "$REGION" --limit 10 \
+                        --filter='state=FAILED' --format='value(name.basename())' 2>/dev/null); do
+            gcloud workflows executions describe "$id" --workflow daily-cycle --location "$REGION" --format=json 2>/dev/null \
+              | jq -c --arg id "$id" '{run: $id, started: .startTime[0:19], ended: .endTime[0:19],
+                  steps: [.error.stackTrace.elements[]? | "\(.routine)/\(.step)"],
+                  error: ((.error.payload // "") | (try fromjson catch {}) | if type == "object" then {tags, code} else {} end)}' || true
+          done
       - name: Daily cycle's deployed steps (compare with the registry above; a missing job means a bootstrap rerun is due)
         run: |
           gcloud workflows describe daily-cycle --location "$REGION" --format='value(sourceContents)' \
