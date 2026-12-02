@@ -328,7 +328,7 @@ sources:
       verified: false
     # Owner-supplied (owner, 2026-11-27): read from intake/in-mca/ in the data bucket, never through the gateway.
     # On trial: lc_ingest.owner_supplied INDIA_MCA; one publication per data-downloads commit of mca/.
-    pipeline: {stage: trial, job: ingest-in-mca, image: ingest-bulk, store: in-mca, records_as: in-mca,
+    pipeline: {stage: production, job: ingest-in-mca, image: ingest-bulk, store: in-mca, records_as: in-mca,
                label: Ministry of Corporate Affairs (India), refresh: monthly,
                dataset: "MCA monthly incorporation and strike-off reports",
                attribution: "Ministry of Corporate Affairs, Government of India: monthly reports of companies and LLPs incorporated and struck off."}
