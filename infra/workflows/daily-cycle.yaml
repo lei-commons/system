@@ -18,6 +18,7 @@ main:
         - ingest-or
         - ingest-ct
         - ingest-br
+        - ingest-in-mca
         - ingest-sg
         - ingest-fi
         - ingest-ie
@@ -244,7 +245,6 @@ main:
       for:
         value: job
         in:
-        - ingest-in-mca
         - ingest-pe-ruc
         - ingest-nl-anbi
         steps:
