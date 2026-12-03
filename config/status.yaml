@@ -51,6 +51,9 @@ sources:
   us-or-sos:
     active: [Active]           # the dataset lists active businesses only
 
+  us-pa-dos:
+    active: [Active]           # the dataset lists current registrations only
+
   us-co-sos:
     active: [Good Standing, Exists, "Delinquent*", "Noncompliant*", Registered Agent Resigned]
     dissolved: [Voluntarily Dissolved, Administratively Dissolved, Judicially Dissolved, Dissolved,

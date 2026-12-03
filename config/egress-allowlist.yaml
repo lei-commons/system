@@ -26,6 +26,9 @@ registry_hosts:
   # open.canada.ca's dataset links its files on ISED's CloudFront distribution.
   - d4bf66bykfyaf.cloudfront.net
   - www.dos.pa.gov
+  # Owner approved 2026-12-03 for Pennsylvania's registered businesses (source us-pa-dos), naming data.pa.gov
+  # in a suggestion on the Data sources tab and approving the source:
+  - data.pa.gov
   - dadosabertos.rfb.gov.br
   - arquivos.receitafederal.gov.br
   - data.gov.sg
