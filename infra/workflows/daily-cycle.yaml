@@ -246,6 +246,7 @@ main:
         value: job
         in:
         - ingest-pa
+        - ingest-lv
         - ingest-pe-ruc
         - ingest-nl-anbi
         steps:

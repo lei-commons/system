@@ -591,20 +591,26 @@ sources:
     country: LV
     access: open
     method: bulk
-    licence: CC0-1.0 (unverified)
+    licence: CC0-1.0
     cadence: daily
     status: active
-    url: https://www.ur.gov.lv/en/specialized-information/open-data
-    terms_url: https://www.ur.gov.lv/en/specialized-information/open-data
+    url: https://data.gov.lv/dati/eng/dataset/uz
+    terms_url: https://data.gov.lv/dati/eng/dataset/uz
     assessment:
-      risk: medium
-      commercial: likely allowed (if CC0, as third parties say)
-      attribution: not required under CC0
+      risk: low
+      commercial: allowed (CC0-1.0, as the dataset states)
+      attribution: not required under CC0 (credit the Register of Enterprises as good practice)
       summary: >-
-        The Register of Enterprises publishes basic data on legal entities as CSV and XLSX on data.gov.lv,
-        updated every 24 hours. Third-party pages say CC0; the register's own page found didn't state the
-        licence, so it needs checking. Individual merchants would be dropped.
+        The Register of Enterprises' dataset "uz" on data.gov.lv (an EU high-value dataset; licence CC0-1.0 on the
+        dataset; updated daily): one CSV (about 129 MB) of every legal subject with its type, legal address, name,
+        registration number, registration date and removal date. Individual merchants, farm and fishing holdings
+        (people's businesses) are dropped at the first step. Approved by the owner on 2026-12-03.
       verified: false
+    # Built 2026-12-03 on trial: lc_ingest.bulk_batch5 LATVIA, the daily CSV read once a week.
+    pipeline: {stage: trial, job: ingest-lv, image: ingest-bulk, store: lv-ur, records_as: lv-ur,
+               label: Register of Enterprises (Latvia), refresh: weekly,
+               dataset: "Uzņēmumu reģistrs (data.gov.lv)",
+               attribution: "Latvijas Republikas Uzņēmumu reģistrs (Register of Enterprises of the Republic of Latvia), via data.gov.lv."}
 
   - id: ee-rik
     name: Estonia e-Business Register (open data)

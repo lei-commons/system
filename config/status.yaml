@@ -54,6 +54,10 @@ sources:
   us-pa-dos:
     active: [Active]           # the dataset lists current registrations only
 
+  lv-ur:
+    active: [Registered]
+    dissolved: [Removed from the register]   # removed, or reorganised away
+
   us-co-sos:
     active: [Good Standing, Exists, "Delinquent*", "Noncompliant*", Registered Agent Resigned]
     dissolved: [Voluntarily Dissolved, Administratively Dissolved, Judicially Dissolved, Dissolved,
