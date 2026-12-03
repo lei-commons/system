@@ -924,20 +924,28 @@ sources:
     country: "UA"
     access: open
     method: bulk
-    licence: "unverified (data.gov.ua datasets are usually CC-BY-4.0)"
-    cadence: weekly
+    licence: "data.gov.ua open data (unrestricted reuse, commercial included, per the portal's about page as read by the owner)"
+    cadence: irregular
     status: active
-    url: https://data.gov.ua
-    terms_url: https://data.gov.ua
+    url: https://data.gov.ua/dataset/a1799820-195b-4982-8141-6e84f58103e7
+    terms_url: https://data.gov.ua/pages/about
     assessment:
       risk: medium
-      commercial: "unclear"
-      attribution: "unverified"
+      commercial: "allowed (the owner read data.gov.ua's about page; unrestricted open data, commercial use included)"
+      attribution: "Ministry of Justice of Ukraine (the register's publisher)"
       summary: >-
-        Open data publication restored in January 2026 (Ministry order 3168/5). About 1.3-1.5M legal entities and
-        public formations (estimate); sole proprietors (FOP) dropped, founders and heads kept as names and roles
-        only. Licence and dataset page not readable by the scan; wartime rules could suspend it again.
+        The Unified State Register (ЄДР) on data.gov.ua. data.gov.ua refuses scripted access, so it is
+        owner-supplied (2026-12-03): the owner downloads only the legal-entity archive (UO); the individual
+        entrepreneurs' archive (FOP, natural persons) is never downloaded. data-downloads' tools/clean_ua.py keeps
+        each entity's code, name, short name, legal form, state and dates; founders, beneficiaries, signers and
+        members are never read into the output, and farm households are left out. 1,932,257 entities in the
+        2026-11-10 file. No address or activity code in this edition; wartime rules could suspend it again.
       verified: false
+    # Built 2026-12-03 on trial: lc_ingest.owner_supplied UKRAINE, the bundle data-downloads copies to intake/ua-edr/.
+    pipeline: {stage: trial, job: ingest-ua, image: ingest-bulk, store: ua-edr, records_as: ua-edr,
+               label: Unified State Register (Ukraine), refresh: when the owner adds a download,
+               dataset: "Unified State Register of Legal Entities (ЄДР), legal entities",
+               attribution: "Ministry of Justice of Ukraine: Unified State Register of Legal Entities, Individual Entrepreneurs and Public Formations, via data.gov.ua."}
 
   - id: ro-onrc
     name: "Romania Trade Register (ONRC) open data"

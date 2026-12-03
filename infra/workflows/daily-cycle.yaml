@@ -248,6 +248,7 @@ main:
         - ingest-pa
         - ingest-lv
         - ingest-pe-ruc
+        - ingest-ua
         - ingest-tx
         - ingest-nl-anbi
         steps:
