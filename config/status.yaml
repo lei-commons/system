@@ -63,6 +63,14 @@ sources:
     inactive: [Withdrawn]
     unknown: [Miscellaneous]
 
+  ua-edr:                   # the register's state (стан), as written; bankruptcy and rehabilitation stay active
+    active: ["зареєстровано", "зареєстровано, свідоцтво про державну реєстрацію недійсне",
+             "порушено справу про банкрутство", "порушено справу про банкрутство (санація)"]
+    in-liquidation: ["в стані припинення"]
+    dissolved: ["припинено"]
+    struck-off: ["скасовано"]
+    inactive: ["архівний"]
+
   lv-ur:
     active: [Registered]
     dissolved: [Removed from the register]   # removed, or reorganised away

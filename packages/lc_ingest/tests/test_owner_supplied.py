@@ -281,3 +281,37 @@ def test_every_status_word_of_the_master_data_has_a_category():
              "Not available for E-filing", "Struck Off"]
     status = default()
     assert [w for w in words if not status.category("in-mca", w)[1]] == []
+
+
+# ---- Ukraine (ua-edr) ----
+
+UA_HEAD = "edrpou,name,short_name,form,status,registered,terminated\n"
+UA_FILES = {
+    "ua/manifest.csv": "path,rows,original_file,original_sha256\n",
+    "ua/register/2026-10-01/entities-01.csv": UA_HEAD + "00000001,OLD,,,зареєстровано,2001-01-01,\n",
+    "ua/register/2026-11-10/entities-01.csv": UA_HEAD
+    + "00032129,\"АКЦІОНЕРНЕ ТОВАРИСТВО \"\"БАНК\"\"\",АТ БАНК,АКЦІОНЕРНЕ ТОВАРИСТВО,зареєстровано,1991-10-14,\n"
+    + "12345678,\"ТОВ \"\"ЛІС\"\"\",,ТОВАРИСТВО З ОБМЕЖЕНОЮ ВІДПОВІДАЛЬНІСТЮ,припинено,2005-03-01,2019-07-02\n",
+    "ua/register/2026-11-10/entities-02.csv": UA_HEAD + "1234,NO CODE,,,,,\n",
+    "ua/README.md": "# UA\n",
+}
+
+
+def test_ukraine_reads_the_latest_snapshot_and_maps_each_entity():
+    from lc_ingest.owner_supplied import UKRAINE, ua_read
+
+    rows = list(ua_read(bundle(UA_FILES)))
+    assert [r["edrpou"] for r in rows] == ["00032129", "12345678", "1234"]  # the 2026-10-01 snapshot is ignored
+    kept, why = [], []
+    for row in rows:
+        try:
+            kept.append(UKRAINE.record(row))
+        except Skip as exc:
+            why.append(str(exc))
+    assert why == ["no code or name"]
+    bank, forest = kept
+    assert bank["directoryId"] == mint("UA", "RA000567", "00032129") and bank["registrationNumber"] == "00032129"
+    assert bank["legalName"] == 'АКЦІОНЕРНЕ ТОВАРИСТВО "БАНК"' and bank["otherNames"] == ["АТ БАНК"]
+    assert bank["legalStatus"] == "зареєстровано" and bank["incorporationDate"] == "1991-10-14"
+    assert forest["dissolutionDate"] == "2019-07-02" and "otherNames" not in forest
+    assert UKRAINE.locate is not None and UKRAINE.fetch is not None  # read from intake/ua-edr/, never the internet
