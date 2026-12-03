@@ -18,6 +18,11 @@ is a company or an LLP: no natural person is listed. Each identifier becomes one
    status at registration, so it isn't kept: the record is "Struck Off" when a strike-off report lists it, else its
    status is not stated;
 3. the monthly strike-off reports (October 2023 on) alone, with the identifier and name.
+
+Ukraine (ua-edr): the Unified State Register's legal entities (ЄДР, from data.gov.ua by hand), cleaned by
+data-downloads' tools/clean_ua.py: ``ua/register/<date>/entities-NN.csv``, the latest snapshot, one row per 8-digit
+code with its name, short name, legal form, state and dates. Founders, beneficiaries, signers and every other person
+were never in the cleaned files; the individual entrepreneurs' archive is never downloaded.
 """
 
 from __future__ import annotations
@@ -182,6 +187,48 @@ def mca_read(f):
             yield {"id": ident, "kind": kind, "name": name, "struckOff": month}
 
 
+# ---- Ukraine: Unified State Register (ЄДР), legal entities ----
+
+UA_REGISTER = re.compile(r"^ua/register/(?P<day>\d{4}-\d{2}-\d{2})/entities-\d{2}\.csv$")
+UA_CODE = re.compile(r"\d{8}")
+
+
+def ua_read(f):
+    """Rows of the bundle's latest register snapshot, part by part."""
+    f.seek(0)
+    with tarfile.open(fileobj=f, mode="r:gz") as tar:
+        parts = [(m["day"], member.name, member) for member in tar if (m := UA_REGISTER.match(member.name)) and member.isfile()]
+        latest = max((p[0] for p in parts), default=None)
+        for _, _, member in sorted((p for p in parts if p[0] == latest), key=lambda p: p[1]):
+            yield from csv.DictReader(io.TextIOWrapper(tar.extractfile(member), encoding="utf-8", newline=""))
+
+
+def ua_record(row: dict) -> dict:
+    code, name = _clean(row.get("edrpou")), _clean(row.get("name"))
+    if not UA_CODE.fullmatch(code) or not name:
+        raise Skip("no code or name")
+    short = _clean(row.get("short_name"))
+    return {
+        "directoryId": mint("UA", "RA000567", code),
+        "legalName": name,
+        "otherNames": [short] if short and short != name else [],
+        "legalForm": _clean(row.get("form")) or None,
+        "legalJurisdiction": "UA",
+        "registrationAuthority": "UA-EDR",
+        "registrationNumber": code,
+        "legalStatus": _clean(row.get("status")) or None,
+        "incorporationDate": _clean(row.get("registered")) or None,
+        "dissolutionDate": _clean(row.get("terminated")) or None,
+        "recordMode": "mirror",
+    }
+
+
+UKRAINE = Profile(
+    source="ua-edr", job="ingest-ua", store="ua-edr", filename="ua-edr", extension=".tar.gz",
+    file_url="", guard_names=True, ra="RA000567", read=ua_read, mapper=ua_record,
+    locate=locate_for("ua-edr"), fetch=fetch_for(), tidy=tidy)
+
+
 def _title(v: str) -> str:
     v = _clean(v)
     return v if not v.isupper() else v.title()
@@ -268,4 +315,4 @@ INDIA_MCA = Profile(
     file_url="", guard_names=True, ra="IN-MCA", read=mca_read, mapper=mca_record,
     locate=locate_for("in-mca"), fetch=fetch_for(), tidy=tidy)
 
-OWNER_SUPPLIED = (INDIA_MCA,)
+OWNER_SUPPLIED = (INDIA_MCA, UKRAINE)
