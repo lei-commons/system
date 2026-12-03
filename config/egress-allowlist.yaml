@@ -29,6 +29,8 @@ registry_hosts:
   # Owner approved 2026-12-03 for Pennsylvania's registered businesses (source us-pa-dos), naming data.pa.gov
   # in a suggestion on the Data sources tab and approving the source:
   - data.pa.gov
+  # Owner approved 2026-12-03 for Latvia's Register of Enterprises (source lv-ur): its CSV is on data.gov.lv.
+  - data.gov.lv
   - dadosabertos.rfb.gov.br
   - arquivos.receitafederal.gov.br
   - data.gov.sg
