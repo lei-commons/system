@@ -154,7 +154,7 @@ class EditedReader(Reader):
     edits = {"sources": {
         "us-co-sos": {"fields": {"name": "Colorado SOS", "url": "https://data.colorado.gov/business"},
                       "hint": "Try <the bulk CSV> first", "hint_by": "owner:p", "hint_at": "t", "edited_by": "owner:p"},
-        "us-pa-dos": {"removed": True},
+        "us-ia-sos": {"removed": True},
         "gleif": {"removed": True},  # a built source can't be removed this way
         "us-de-corporations": {"added": True, "fields": {"name": "Delaware", "country": "US"}, "edited_by": "owner:p"}},
         "history": [{"at": "t", "by": "owner:p", "source": "us-co-sos", "change": "hint", "after": {"hint": "secret text"}}]}
@@ -168,7 +168,7 @@ class EditedReader(Reader):
 def test_the_data_sources_page_shows_the_owners_edits():
     page = SystemView(EditedReader()).sources_page()
     by = {s["id"]: s for s in page["sources"]}
-    assert "us-pa-dos" not in by and "gleif" in by and by["us-de-corporations"]["approval"]["status"] == "pending"
+    assert "us-ia-sos" not in by and "gleif" in by and by["us-de-corporations"]["approval"]["status"] == "pending"
     co = by["us-co-sos"]
     assert co["name"] == "Colorado SOS" and co["owner"]["hint"] == "Try <the bulk CSV> first"
     assert not co["removable"] and "deny it instead" in co["removeBlocked"]  # Colorado is built now
@@ -191,7 +191,7 @@ def test_unreadable_edits_show_the_registry_and_offer_no_edits():
 
     page = SystemView(Broken()).sources_page()
     assert page["editsError"] == "PermissionError" and not page["editable"]
-    assert "us-pa-dos" in {s["id"] for s in page["sources"]} and not any(s["removable"] for s in page["sources"])
+    assert "us-ia-sos" in {s["id"] for s in page["sources"]} and not any(s["removable"] for s in page["sources"])
 
 
 # ---- each source's health, from its runs in the decision log (owner request 2026-11-18) ----
