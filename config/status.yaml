@@ -54,6 +54,15 @@ sources:
   us-pa-dos:
     active: [Active]           # the dataset lists current registrations only
 
+  us-tx-franchise:          # the Secretary of State's status, as the Comptroller's record layout spells it
+    active: [Active, Reinstated]
+    struck-off: [Forfeited franchise tax, Forfeited registered agent, Forfeited registered office, Forfeited hot check,
+                 Forfeited court order, State charter pulled]
+    dissolved: [Dissolved, Expired, Terminated, Closed by FDIC, Dead at conversion 69, Dead at conversion 83]
+    merged: [Merger, Consolidated, Converted]
+    inactive: [Withdrawn]
+    unknown: [Miscellaneous]
+
   lv-ur:
     active: [Registered]
     dissolved: [Removed from the register]   # removed, or reorganised away

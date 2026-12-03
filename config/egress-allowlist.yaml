@@ -31,6 +31,8 @@ registry_hosts:
   - data.pa.gov
   # Owner approved 2026-12-03 for Latvia's Register of Enterprises (source lv-ur): its CSV is on data.gov.lv.
   - data.gov.lv
+  # Owner approved 2026-12-03 for Texas's franchise taxpayers (source us-tx-franchise), on data.texas.gov.
+  - data.texas.gov
   - dadosabertos.rfb.gov.br
   - arquivos.receitafederal.gov.br
   - data.gov.sg
