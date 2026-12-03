@@ -248,6 +248,7 @@ main:
         - ingest-pa
         - ingest-lv
         - ingest-pe-ruc
+        - ingest-tx
         - ingest-nl-anbi
         steps:
         - trial_run:

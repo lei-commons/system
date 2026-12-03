@@ -1086,20 +1086,28 @@ sources:
     country: "US"
     access: open
     method: bulk
-    licence: "unverified"
+    licence: "Public Domain"
     cadence: irregular
     status: active
-    url: https://data.texas.gov/dataset/Active-Franchise-Tax-Permit-Holders/9cir-efmm
-    terms_url: https://data.texas.gov/dataset/Active-Franchise-Tax-Permit-Holders/9cir-efmm
+    url: https://data.texas.gov/dataset/Active-Franchise-Taxpayers/9cir-efmm
+    terms_url: https://data.texas.gov/dataset/Active-Franchise-Taxpayers/9cir-efmm
     assessment:
-      risk: medium
-      commercial: "unclear"
-      attribution: "unverified"
+      risk: low
+      commercial: allowed (public domain, as the dataset states)
+      attribution: "Texas Comptroller of Public Accounts (the dataset's attribution)"
       summary: >-
         The only free route to Texas-registered entities (the Secretary of State's bulk data is paid, and the
-        Comptroller's own files now need an account): taxpayer number, legal name, address, organisation type, SOS
-        file number, charter date. Size unverified (likely over 1M); the dataset may be stale.
+        Comptroller's own files need an account): "Active Franchise Taxpayers" on data.texas.gov, about 3.55M rows,
+        updated 2026-11-25. Organisation types, record types and status codes as the dataset's record layout
+        defines them. Only entities with a Secretary of State file number and a reviewed type are kept; sole owners,
+        sole proprietorships, estates, partnerships, joint ventures and trusts (which may be people) are skipped,
+        and the taxpayer number is never kept. Approved by the owner on 2026-12-03.
       verified: false
+    # Built 2026-12-03 on trial: lc_ingest.bulk_batch5 TEXAS, the Socrata CSV read once a week.
+    pipeline: {stage: trial, job: ingest-tx, image: ingest-bulk, store: us-tx, records_as: us-tx-franchise,
+               label: Texas Comptroller (franchise taxpayers), refresh: weekly,
+               dataset: "Active Franchise Taxpayers (data.texas.gov)",
+               attribution: "Source: Texas Comptroller of Public Accounts, via data.texas.gov."}
 
   - id: co-rues
     name: "Colombia RUES: personas jurídicas y entidades sin ánimo de lucro (datos.gov.co)"
