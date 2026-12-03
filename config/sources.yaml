@@ -217,12 +217,28 @@ sources:
     country: US
     access: open
     method: bulk
-    licence: to-be-verified
+    licence: Public Domain U.S. Government
     cadence: monthly
     status: active
-    url: https://www.dos.pa.gov
-    terms_url: https://www.dos.pa.gov
-    assessment: {risk: unknown, commercial: unknown, attribution: unknown, summary: Not built yet; terms not yet researched., verified: false}
+    url: https://data.pa.gov/Licenses-Certificates/Registered-Businesses-in-PA-Current-by-County-Depa/xvd7-5r2c
+    terms_url: https://www.usa.gov/government-works
+    assessment:
+      risk: low
+      commercial: allowed (public domain)
+      attribution: "Department of State (the dataset's attribution)"
+      summary: >-
+        "Registered Businesses in PA - Current by County" on data.pa.gov (Department of State, monthly; licence
+        Public Domain U.S. Government): about 4.2 million rows, one per officer of each current business
+        corporation, nonprofit corporation, LLC, limited partnership, LLP, business trust, land bank and authority.
+        No sole proprietorships or fictitious names. The rows carry officers' names: the query groups by filing
+        number and asks only for the business's fields, so no officer's name or role is ever requested. The owner
+        pointed to this dataset and approved the source on 2026-12-03 (suggestion on the Data sources tab).
+      verified: false
+    # Built 2026-12-03 on trial: lc_ingest.bulk_batch4 PENNSYLVANIA, the grouped Socrata query read once a week.
+    pipeline: {stage: trial, job: ingest-pa, image: ingest-bulk, store: us-pa, records_as: us-pa-dos,
+               label: Pennsylvania Department of State, refresh: weekly,
+               dataset: "Registered Businesses in PA - Current by County (data.pa.gov)",
+               attribution: "Source: Pennsylvania Department of State, via data.pa.gov."}
 
   - id: us-or-sos
     name: Oregon Secretary of State (open data)

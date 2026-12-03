@@ -10,15 +10,21 @@ read by name (``Columns``) and the first trial run says what the file really hol
   number, interior, block and lot, department from the UBIGEO code). The file's names can hold
   bare double quotes, so it is read with quotes as plain characters, and a few hold a "|", which shifts the
   row's columns: such a row is skipped (3 of 2,383,323 in the first trial run).
+- Pennsylvania (Department of State, "Registered Businesses in PA - Current by County", data.pa.gov xvd7-5r2c,
+  public domain; the owner's suggestion and approval, 2026-12-03): one row per officer of each business, with the
+  officer's names. The query groups by filing number and asks only for the business's fields, so no officer's name
+  or role is ever requested or downloaded. A business's address is kept only when every one of its rows gives the
+  same address (an officer's own address can't slip in). 1753-01-01, the database's "no date", is left empty.
 """
 
 from __future__ import annotations
 
 import re
+import urllib.parse
 
 from lc_core.directory_id import mint
 
-from .bulk import Profile, _clean
+from .bulk import Profile, _clean, plain_csv
 from .bulk_batch3 import Columns, _address, table
 from .gleif import Skip
 
@@ -85,4 +91,53 @@ PERU_SUNAT = Profile(
     file_url="https://www2.sunat.gob.pe/padron_reducido_ruc.zip", guard_names=True, ra="PE-RUC",
     read=table(PE_COLUMNS, fallback_encoding="cp1252", literal_quotes=True, flag_misaligned=True), mapper=pe_record)
 
-BATCH4 = (PERU_SUNAT,)
+# ---- Pennsylvania: Department of State, Registered Businesses in PA (data.pa.gov, xvd7-5r2c) ----
+
+PA_FORMS = {
+    "Domestic Limited Liability Company", "Domestic Business Corporation", "Domestic Nonprofit Corporation",
+    "Foreign Business Corporation", "Foreign Limited Liability Company", "Domestic Limited Partnership (LP/LLLP)",
+    "Authority", "Domestic Credit Union", "Domestic Land Bank", "Domestic Financial Institution",
+}
+PA_NO_DATE = {"1753-01-01"}
+_PA_ADDRESS = ("address_line1", "address_line2", "city", "state", "zip")
+PA_SELECT = (["filing_number", "max(business_name_source_) as entity_name", "max(typeofbusinessregistration) as entity_kind",
+              "min(creationdate) as created"]
+             + [f"min({c}) as {c}_lo" for c in _PA_ADDRESS] + [f"max({c}) as {c}_hi" for c in _PA_ADDRESS])
+PA_COLUMNS = ["filing_number", "entity_name", "entity_kind", "created"] + [f"{c}_{e}" for c in _PA_ADDRESS for e in ("lo", "hi")]
+PA_URL = "https://data.pa.gov/resource/xvd7-5r2c.csv?" + urllib.parse.urlencode(
+    {"$select": ",".join(PA_SELECT), "$group": "filing_number", "$order": "filing_number", "$limit": "20000000"},
+    safe="$,()'")
+
+
+def pa_record(row: dict) -> dict:
+    kind = _clean(row.get("entity_kind"))
+    if kind not in PA_FORMS:
+        raise Skip(f"entity type not reviewed: {kind or 'none'}")
+    number, name = _clean(row.get("filing_number")), _clean(row.get("entity_name"))
+    if not number or not name:
+        raise Skip("no number or name")
+    created = _clean(row.get("created"))[:10]
+    same = all(_clean(row.get(f"{c}_lo")) == _clean(row.get(f"{c}_hi")) for c in _PA_ADDRESS)
+    part = {c: _clean(row.get(f"{c}_lo")) for c in _PA_ADDRESS} if same else {}
+    state = part.get("state", "").upper()
+    return {
+        "directoryId": mint("US", "RA000632", number),
+        "legalName": name,
+        "legalForm": kind,
+        "legalJurisdiction": "US-PA" if kind.startswith("Domestic") or kind == "Authority" else None,
+        "registrationAuthority": "US-PA-DOS",
+        "registrationNumber": number,
+        "legalStatus": "Active",  # the dataset lists current registrations only
+        "incorporationDate": None if not created or created in PA_NO_DATE else created,
+        "legalAddress": _address(addressLines=[x for x in (part.get("address_line1"), part.get("address_line2")) if x],
+                                 city=part.get("city", "").upper(), region=state, postalCode=part.get("zip", ""),
+                                 country="US" if state else "") if part else None,
+        "recordMode": "mirror",
+    }
+
+
+PENNSYLVANIA = Profile(
+    source="us-pa-dos", job="ingest-pa", store="us-pa", filename="us-pa-registered-businesses", extension=".csv",
+    file_url=PA_URL, guard_names=True, ra="RA000632", read=plain_csv(columns=PA_COLUMNS), mapper=pa_record)
+
+BATCH4 = (PERU_SUNAT, PENNSYLVANIA)
