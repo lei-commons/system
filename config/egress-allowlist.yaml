@@ -123,6 +123,13 @@ browser_policy:
     seconds_after_an_error: 120
     max_queue_seconds: 900
 
+# How long the gateway waits for a slow official site to answer, in seconds (default 30, at most 600), for hosts
+# listed above only. Peru's SUNAT starts its large daily ZIP slowly (its trial timed out on three days, 2026-11-28
+# to 11-30), and Pennsylvania's open data portal can take long to answer a large export (2026-12-04).
+upstream_timeouts:
+  www2.sunat.gob.pe: 180
+  data.pa.gov: 180
+
 crawler_policy:
   methods: [GET, HEAD]
   max_rps_per_host: 1

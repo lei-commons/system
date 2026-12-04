@@ -82,7 +82,7 @@ class Gate:
 class Gateway:
     def __init__(self, policy: Policy, upstream=None, gate=None, log=None, sleep=time.sleep):
         self.policy = policy
-        self.upstream = upstream or Upstream()
+        self.upstream = upstream or Upstream(timeouts=policy.upstream_timeouts)
         self.gate = gate or Gate()
         self.limiter = RateLimiter()
         self.pacer = HostPacer(sleep=sleep)

@@ -255,3 +255,40 @@ def test_a_registry_host_that_is_also_a_browser_host_uses_the_browser_profile_on
     assert via_browser.profile == "browser" and via_browser.headers["cookie"] == "a=1"
     assert p.evaluate("POST", "https://r.test/x", {}).rule == "method-not-allowed"  # no posts outside the browser
     assert p.profile_for("other.test", browser=True) == "crawler"  # the flag never widens the allow-list
+
+
+def test_slow_official_sites_get_a_longer_wait_within_bounds(policy):
+    assert policy.upstream_timeouts["www2.sunat.gob.pe"] == 180 and "api.gleif.org" not in policy.upstream_timeouts
+    for bad in ({"example.com": 60}, {"www2.sunat.gob.pe": 5}, {"www2.sunat.gob.pe": 3600}):
+        cfg = good_cfg()
+        cfg["upstream_timeouts"] = bad
+        with pytest.raises(ConfigError):
+            Policy(cfg)
+
+
+def test_the_upstream_uses_a_host_s_own_wait():
+    from conduct_proxy.upstream import Upstream
+
+    seen = {}
+
+    class Conn:
+        def __init__(self, host, ip, port, timeout, *rest):
+            seen[host] = timeout
+
+        def request(self, *a, **k):
+            raise OSError("stop")
+
+        def close(self):
+            pass
+
+    import conduct_proxy.upstream as up
+    real = up._PinnedHTTPS
+    up._PinnedHTTPS = Conn
+    try:
+        u = Upstream(resolve=lambda h, p: "203.0.113.1", timeouts={"slow.example": 180.0})
+        for host in ("slow.example", "fast.example"):
+            with pytest.raises(OSError):
+                u.open("https", host, 443, "GET", "/", {})
+    finally:
+        up._PinnedHTTPS = real
+    assert seen == {"slow.example": 180.0, "fast.example": 30.0}
