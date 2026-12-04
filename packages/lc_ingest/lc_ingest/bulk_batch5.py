@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 import urllib.parse
+from datetime import datetime, timezone
 
 from lc_core.directory_id import mint
 
@@ -130,6 +131,8 @@ def tx_record(row: dict) -> dict:
     state, city = _clean(row.get("state")).upper(), _clean(row.get("city")).upper()
     address = _clean(row.get("address"))
     charter = _clean(row.get("charter_date"))[:10]
+    if charter > datetime.now(timezone.utc).strftime("%Y-%m-%d"):
+        charter = ""  # a charter date after today can't be right (210 in the first trial): left out, never guessed
     return {
         "directoryId": mint("US", "RA000637", number),
         "legalName": name,
