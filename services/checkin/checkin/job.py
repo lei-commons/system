@@ -46,7 +46,7 @@ WORKFLOW_EVENTS = ("source-failed", "trial-failed", "source-recovered-by-browser
 KEEP = ("event", "source", "publish", "job", "round", "records", "total", "new_records", "existing_changed", "changes",
         "error", "refused", "status", "kind", "why", "date", "added", "changed", "deleted", "relationships", "mode",
         "seconds", "day", "events", "days", "quality", "total_s", "outcome", "repaired", "notStarted", "execution",
-        "recovery")
+        "recovery", "reason", "stage")  # reason: the gateway's conduct rule or our own wording, never a page's text
 
 
 def log(record: dict) -> None:
@@ -203,8 +203,10 @@ def collect_day(cloud, day: str, now: datetime, sources: list, settings: dict, m
         trials.append({"id": p["id"], "job": p["job"],
                        "quality": next((e for e in reversed(events) if e.get("event") == "quality"), None),
                        "failedToday": any(e.get("event") == "trial-failed" and e.get("job") == p["job"] for e in flow_events)
-                       or any(e.get("event") == "failed" for e in events),
-                       "error": next((e.get("error") for e in reversed(events) if e.get("event") == "failed"), None),
+                       or any(e.get("event") in ("failed", "denied") for e in events),
+                       # an error type, or the gateway's refusal reason (a conduct rule, never a page's content)
+                       "error": next(((e.get("error") or e.get("reason") or "")[:80] for e in reversed(events)
+                                      if e.get("event") in ("failed", "denied")), None),
                        # the report's sample stays in the bucket: only its summary counts come here
                        "report": {k: rep.get(k) for k in ("records", "statusUnmapped", "anomalies", "mainShapeShare")} if rep else None,
                        "validity": f.attempt(f"{p['id']}'s validity", lambda b=p["id"]: cloud.bucket_json("data", f"trials/{b}/validity.json"))})

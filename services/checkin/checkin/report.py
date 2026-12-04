@@ -95,10 +95,11 @@ def trial_outcomes(facts: dict) -> list:
         row = {"id": t["id"], "job": t["job"]}
         validity = t.get("validity") or {}
         quality = (t.get("quality") or {}).get("quality") or t.get("report") or {}
-        if validity.get("state") == "invalid":
+        # trials/<source>/validity.json (lc_core.validity): failedDays lists the failing UTC days, invalid the mark
+        if validity.get("invalid"):
             row["state"] = "invalid"
         elif t.get("failedToday"):
-            row.update(state="failed", error=t.get("error") or "unknown", failedDays=validity.get("days", 0))
+            row.update(state="failed", error=t.get("error") or "unknown", failedDays=len(validity.get("failedDays") or []))
         elif quality.get("records") is not None:
             unmapped, anomalies = quality.get("statusUnmapped"), sum((quality.get("anomalies") or {}).values())
             shape = quality.get("mainShapeShare")
@@ -246,9 +247,9 @@ def judge(facts: dict, settings: dict) -> dict:
     for job, name in (("build-snapshot", "dedi-failed"), ("dedi-check", "dedi-check-failed")):
         if _last(events.get(job, []), name):
             flag(ATTENTION, f"DeDi: {name}")
-    for e in facts.get("workflowEvents", []):
-        if e.get("event") == "checkin-failed":
-            flag(ATTENTION, "the check-in at the end of the cycle couldn't run")
+    stages = sorted({e.get("stage") or "cycle" for e in facts.get("workflowEvents", []) if e.get("event") == "checkin-failed"})
+    if stages:
+        flag(ATTENTION, f"the check-in couldn't run ({' and '.join(stages)} stage{'s' if len(stages) > 1 else ''})")
     if facts.get("late"):
         flag(ATTENTION, "the day's own final check-in didn't run; this summary comes from the next day's watchdog")
     if facts.get("unavailable"):
