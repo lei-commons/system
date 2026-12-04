@@ -259,3 +259,27 @@ def test_the_watchdog_sends_a_summary_that_never_went_out():
 def test_times_for_the_owner_are_in_ist():
     assert report.ist("2026-11-28T05:37:00Z") == "11:07 IST"
     assert report.ist("2026-11-29T05:41:00.123456Z") == "11:11 IST"  # Workflows' time.format
+
+
+def test_a_failed_trial_says_why_and_which_failing_day_and_an_invalid_one_is_invalid():
+    class Trials(FakeCloud):
+        validity = {"failedDays": ["2026-11-28", "2026-11-29"]}
+
+        def bucket_json(self, bucket, name):
+            if name.endswith("validity.json"):
+                return self.validity
+            return super().bucket_json(bucket, name)
+
+    refused = entry("ingest-in-mca", {"event": "denied", "reason": "login, account and similar paths are off limits"})
+    out, _ = go(Trials(jobs=GOOD_JOBS + [refused]))
+    assert "trial in-mca failed (login, account and similar paths are off limits), failing day 2 of 3" in out["issues"]
+    Trials.validity = {"failedDays": ["a", "b", "c"], "invalid": {"at": "t", "reason": "r"}}
+    out, _ = go(Trials(jobs=GOOD_JOBS + [refused]))
+    assert "in-mca invalid" in out["trials"] and "failing day" not in out["issues"]
+
+
+def test_a_check_in_that_could_not_run_is_said_once_with_its_stages():
+    flow = [{"event": "checkin-failed", "stage": "cycle"}, {"event": "checkin-failed", "stage": "final"}]
+    out, _ = go(FakeCloud(flow=flow))
+    assert out["issues"].count("the check-in couldn't run") == 1
+    assert "the check-in couldn't run (cycle and final stages)" in out["issues"]
