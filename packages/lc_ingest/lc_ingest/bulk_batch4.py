@@ -12,8 +12,8 @@ read by name (``Columns``) and the first trial run says what the file really hol
   row's columns: such a row is skipped (3 of 2,383,323 in the first trial run).
 - Pennsylvania (Department of State, "Registered Businesses in PA - Current by County", data.pa.gov xvd7-5r2c,
   public domain; the owner's suggestion and approval, 2026-12-03): one row per officer of each business, with the
-  officer's names. The query groups by filing number and asks only for the business's fields, so no officer's name
-  or role is ever requested or downloaded. A business's address is kept only when every one of its rows gives the
+  officer's names. The export asks only for the business's fields, so no officer's name or role is ever requested
+  or downloaded; the job groups the rows by filing number. A business's address is kept only when every one of its rows gives the
   same address (an officer's own address can't slip in). 1753-01-01, the database's "no date", is left empty.
 """
 
@@ -100,13 +100,43 @@ PA_FORMS = {
 }
 PA_NO_DATE = {"1753-01-01"}
 _PA_ADDRESS = ("address_line1", "address_line2", "city", "state", "zip")
-PA_SELECT = (["filing_number", "max(business_name_source_) as entity_name", "max(typeofbusinessregistration) as entity_kind",
-              "min(creationdate) as created"]
-             + [f"min({c}) as {c}_lo" for c in _PA_ADDRESS] + [f"max({c}) as {c}_hi" for c in _PA_ADDRESS])
-PA_COLUMNS = ["filing_number", "entity_name", "entity_kind", "created"] + [f"{c}_{e}" for c in _PA_ADDRESS for e in ("lo", "hi")]
+# The export asks only for the business's fields, in the dataset's own order (a plain export streams at once; the
+# grouped query timed out on 2026-12-04). The job groups the rows by filing number: one row per business, the
+# earliest creation date, and the address only when every row of the business agrees.
+PA_FIELDS = ["filing_number", "business_name_source_", "typeofbusinessregistration", "creationdate", *_PA_ADDRESS]
 PA_URL = "https://data.pa.gov/resource/xvd7-5r2c.csv?" + urllib.parse.urlencode(
-    {"$select": ",".join(PA_SELECT), "$group": "filing_number", "$order": "filing_number", "$limit": "20000000"},
-    safe="$,()'")
+    {"$select": ",".join(PA_FIELDS), "$order": ":id", "$limit": "20000000"}, safe="$,()':")
+PA_CONFLICT = object()
+
+
+def pa_read(binary_file):
+    """One row per filing number, from the officers' rows (in the shape pa_record reads: *_lo and *_hi)."""
+    businesses = {}
+    for row in plain_csv(columns=PA_FIELDS)(binary_file):
+        number = _clean(row.get("filing_number"))
+        if not number:
+            yield {"filing_number": "", "entity_name": _clean(row.get("business_name_source_")),
+                   "entity_kind": _clean(row.get("typeofbusinessregistration"))}
+            continue
+        address = tuple(_clean(row.get(c)) for c in _PA_ADDRESS)
+        name, kind, created = (_clean(row.get(c)) for c in ("business_name_source_", "typeofbusinessregistration",
+                                                            "creationdate"))
+        seen = businesses.get(number)
+        if seen is None:
+            businesses[number] = [name, kind, created, address]
+            continue
+        seen[0], seen[1] = max(seen[0], name), max(seen[1], kind)
+        if created and (not seen[2] or created < seen[2]):
+            seen[2] = created
+        if seen[3] is not PA_CONFLICT and seen[3] != address:
+            seen[3] = PA_CONFLICT
+    for number in sorted(businesses):
+        name, kind, created, address = businesses.pop(number)
+        row = {"filing_number": number, "entity_name": name, "entity_kind": kind, "created": created}
+        for i, c in enumerate(_PA_ADDRESS):
+            row[f"{c}_lo"] = "" if address is PA_CONFLICT else address[i]
+            row[f"{c}_hi"] = "(the rows differ)" if address is PA_CONFLICT else address[i]
+        yield row
 
 
 def pa_record(row: dict) -> dict:
@@ -138,6 +168,6 @@ def pa_record(row: dict) -> dict:
 
 PENNSYLVANIA = Profile(
     source="us-pa-dos", job="ingest-pa", store="us-pa", filename="us-pa-registered-businesses", extension=".csv",
-    file_url=PA_URL, guard_names=True, ra="RA000632", read=plain_csv(columns=PA_COLUMNS), mapper=pa_record)
+    file_url=PA_URL, guard_names=True, ra="RA000632", read=pa_read, mapper=pa_record)
 
 BATCH4 = (PERU_SUNAT, PENNSYLVANIA)
