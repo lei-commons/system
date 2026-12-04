@@ -118,6 +118,12 @@ jobs:
           echo "== The GitHub workflows' reports"
           gcloud logging read 'logName:"logs/lc-github-runs"' --freshness="3d" --order=asc --limit=200 --format=json \
             | jq -c '.[] | {time: .timestamp[0:19]} + (.jsonPayload | {repo, workflow, conclusion, date, detail, trigger} | with_entries(select(.value != null)))'
+      - name: The gateway's refusals, last 2 days (registry and browser downloads; rule, host, path without its query, job)
+        run: |
+          # Crawler requests (company websites) are left out; a path is a public URL's, never a query or a page's text.
+          gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="conduct-gateway" AND jsonPayload.allowed=false AND NOT jsonPayload.profile="crawler" AND NOT jsonPayload.rule="system-not-running"' \
+            --freshness=2d --order=asc --limit=300 --format=json \
+            | jq -r '.[] | .jsonPayload | "\(.rule)\t\(.host)\t\(.path | tostring | .[0:120])\t\(.actor)"' | sort | uniq -c | sort -rn | head -40 || true
       - name: Schedules
         run: gcloud scheduler jobs list --location "$REGION" --format='table(name.basename(),schedule,state,lastAttemptTime,status.code)' || true
       - name: Services
