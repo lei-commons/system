@@ -189,18 +189,24 @@ def mca_read(f):
 
 # ---- Ukraine: Unified State Register (ЄДР), legal entities ----
 
-UA_REGISTER = re.compile(r"^ua/register/(?P<day>\d{4}-\d{2}-\d{2})/entities-\d{2}\.csv$")
+def snapshot_read(folder: str):
+    """A reader for a bundle holding one register snapshot (``<folder>/register/<date>/entities-NN.csv``): the
+    rows of the latest snapshot, part by part."""
+    pattern = re.compile(rf"^{folder}/register/(?P<day>\d{{4}}-\d{{2}}-\d{{2}})/entities-\d{{2}}\.csv$")
+
+    def read(f):
+        f.seek(0)
+        with tarfile.open(fileobj=f, mode="r:gz") as tar:
+            parts = [(m["day"], member.name, member) for member in tar
+                     if (m := pattern.match(member.name)) and member.isfile()]
+            latest = max((p[0] for p in parts), default=None)
+            for _, _, member in sorted((p for p in parts if p[0] == latest), key=lambda p: p[1]):
+                yield from csv.DictReader(io.TextIOWrapper(tar.extractfile(member), encoding="utf-8", newline=""))
+    return read
+
+
 UA_CODE = re.compile(r"\d{8}")
-
-
-def ua_read(f):
-    """Rows of the bundle's latest register snapshot, part by part."""
-    f.seek(0)
-    with tarfile.open(fileobj=f, mode="r:gz") as tar:
-        parts = [(m["day"], member.name, member) for member in tar if (m := UA_REGISTER.match(member.name)) and member.isfile()]
-        latest = max((p[0] for p in parts), default=None)
-        for _, _, member in sorted((p for p in parts if p[0] == latest), key=lambda p: p[1]):
-            yield from csv.DictReader(io.TextIOWrapper(tar.extractfile(member), encoding="utf-8", newline=""))
+ua_read = snapshot_read("ua")
 
 
 def ua_record(row: dict) -> dict:
