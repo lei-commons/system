@@ -140,6 +140,23 @@ def _browser(cfg: dict, min_interval: float):
     return hosts, _pacing(policy.get("pacing"), min_interval), ua
 
 
+UPSTREAM_TIMEOUT_MAX_S = 600
+
+
+def _upstream_timeouts(raw, hosts: set) -> dict:
+    """``upstream_timeouts``: host -> seconds the gateway waits for a slow official site (default 30), for hosts
+    already allowed, at most UPSTREAM_TIMEOUT_MAX_S."""
+    out = {}
+    for host, seconds in (raw or {}).items():
+        host = str(host).lower()
+        if host not in hosts:
+            raise ConfigError(f"upstream_timeouts names {host}, which isn't a registry or browser host")
+        if not isinstance(seconds, (int, float)) or not 30 <= seconds <= UPSTREAM_TIMEOUT_MAX_S:
+            raise ConfigError(f"upstream_timeouts for {host} must be 30 to {UPSTREAM_TIMEOUT_MAX_S} seconds")
+        out[host] = float(seconds)
+    return out
+
+
 class Policy:
     def __init__(self, cfg: dict, approved_sources: frozenset = frozenset()):
         try:
@@ -171,6 +188,7 @@ class Policy:
         overlap = self.browser.keys() & (self.model | set(self.owner_key))
         if overlap:
             raise ConfigError(f"{sorted(overlap)[0]} is listed both as a browser host and as a model or owner-key host")
+        self.upstream_timeouts = _upstream_timeouts(cfg.get("upstream_timeouts"), self.registry | set(self.browser))
         try:
             self.deny_paths = [re.compile(p) for p in (*BUILTIN_DENY_PATHS, *deny)]
         except re.error as exc:

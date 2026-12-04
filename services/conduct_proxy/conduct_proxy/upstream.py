@@ -65,18 +65,20 @@ UPSTREAM_TIMEOUT_S = 30.0
 
 
 class Upstream:
-    def __init__(self, timeout: float = UPSTREAM_TIMEOUT_S, resolve=resolve_public):
+    def __init__(self, timeout: float = UPSTREAM_TIMEOUT_S, resolve=resolve_public, timeouts=None):
         self._timeout = timeout
+        self._timeouts = dict(timeouts or {})  # slower official sites (config: upstream_timeouts)
         self._resolve = resolve
         self._tls = ssl.create_default_context()
 
     def open(self, scheme, host, port, method, target, headers, body=None):
         """Send the request. Returns (connection, response); close the connection when done."""
         ip = self._resolve(host, port)
+        timeout = self._timeouts.get(host.lower(), self._timeout)
         if scheme == "https":
-            conn = _PinnedHTTPS(host, ip, port, self._timeout, self._tls)
+            conn = _PinnedHTTPS(host, ip, port, timeout, self._tls)
         else:
-            conn = _PinnedHTTP(host, ip, port, self._timeout)
+            conn = _PinnedHTTP(host, ip, port, timeout)
         try:
             conn.request(method, target, body=body, headers=headers)
             return conn, conn.getresponse()
