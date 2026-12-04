@@ -1,14 +1,14 @@
 """Bulk registers approved by the owner on 2026-12-03, batch 5, on trial first (docs/source-trials.md).
 
-As in batches 3 and 4, the columns are read by name (``Columns``), from what the publisher documents, never from a
-downloaded file; the first trial run says what the file really holds.
+As in batches 3 and 4, the columns are read by name, from what the publisher documents; the first trial run says what
+the file really holds.
 
-- Latvia (Uzņēmumu reģistrs, the Register of Enterprises; data.gov.lv dataset "uz", CC0-1.0, daily): one CSV of
-  every legal subject on the register with its type, legal address, current name, registration number,
-  registration date and the date it was removed from the register. Individual merchants (IK) are natural persons'
-  businesses, named after the person, and farm and fishing holdings (ZEM, ZVS) are a person's holdings: all three
-  are skipped at the first step, before any field is mapped. Only reviewed types are kept; the trial names any
-  other.
+- Latvia (Uzņēmumu reģistrs, the Register of Enterprises; data.gov.lv dataset "uz", CC0-1.0, daily): every legal
+  subject on the register with its type, legal address, name, registration number, registration date and the date
+  it was removed. Owner-supplied since 2026-12-04 (data.gov.lv redirects scripted downloads away): read from the
+  cleaned bundle in intake/lv-ur/. Individual merchants and enterprises (IK, IND) and farm, fishing and family
+  holdings (ZEM, ZVJ, GIM) are people's businesses, and are never in the cleaned files; the mapper skips them too,
+  with representatives (PRV). Only reviewed types are kept; the trial names any other.
 - Texas (the Comptroller's "Active Franchise Taxpayers", data.texas.gov 9cir-efmm, public domain; the free route to
   Texas entities, as the Secretary of State's own bulk data is paid): one row per franchise taxpayer. Kept: an
   entity the Secretary of State registered (an SOS or certificate-of-authority file number, record types U and V)
@@ -20,32 +20,28 @@ downloaded file; the first trial run says what the file really holds.
 
 from __future__ import annotations
 
+import re
 import urllib.parse
 
 from lc_core.directory_id import mint
 
 from .bulk import Profile, _clean, plain_csv
-from .bulk_batch3 import Columns, _address, table
+from .bulk_batch3 import _address
 from .gleif import Skip
+from .owner_supplied import fetch_for, locate_for, snapshot_read, tidy
 
-# ---- Latvia: Register of Enterprises ----
+# ---- Latvia: Register of Enterprises (owner-supplied since 2026-12-04) ----
+# data.gov.lv redirects scripted downloads to a login-type path while a browser gets the file: the owner downloads
+# it by hand, data-downloads' tools/clean_lv.py cleans it (people's businesses never written), and this reads the
+# bundle the copy workflow puts in intake/lv-ur/. Skipping people's types here too is a second guard.
 
-LV_COLUMNS = Columns(
-    {"number": ("regcode", "registration number", "reģistrācijas numurs"), "name": ("name", "nosaukums"),
-     "type": ("type", "tips")},
-    {"typeText": ("type_text",), "registered": ("registered", "reģistrēts"),
-     "terminated": ("terminated", "izslēgts"), "address": ("address", "adrese"), "postcode": ("index", "pasta indekss")})
-
-LV_PEOPLE = {"IK", "ZEM", "ZVS"}  # individual merchants, farm holdings, fishing holdings: people's businesses
-LV_FORMS = {
-    "SIA": "Limited liability company (SIA)", "AS": "Joint-stock company (AS)", "BDR": "Association (biedrība)",
-    "NOD": "Foundation (nodibinājums)", "PS": "General partnership (PS)", "KS": "Limited partnership (KS)",
-    "KB": "Cooperative society", "FIL": "Branch of a foreign merchant", "PAR": "Representative office of a foreign merchant",
-    "REL": "Religious organisation", "RIE": "Religious institution", "ARB": "Arbitration court",
-    "POL": "Political party", "ARHS": "Trade union", "PSV": "Political parties' association", "SAB": "Society",
-    "UZN": "Enterprise (former)", "VU": "State enterprise", "PU": "Municipal enterprise", "EIG": "European economic interest grouping",
-    "SE": "European company (SE)", "SCE": "European cooperative society",
+LV_PEOPLE = {"IK", "IND", "ZEM", "ZVJ", "GIM", "PRV"}  # people's businesses, and representatives
+LV_FORMS = {  # reviewed: legal persons (the register's own description is the legal form)
+    "SIA", "BDR", "KB", "AS", "PAR", "SAB", "FIL", "NOD", "AKF", "VU", "PS", "PSV", "DRZ", "PAJ", "KS", "KAT", "ARB",
+    "SKT", "LIG", "ARV", "KBU", "PP", "POR", "KSS", "UZN", "POL", "SOU", "ROI", "KBS", "PPA", "ARA", "BAZ", "SE",
+    "PAP", "SAV", "EIG", "REL", "MIS", "KLO", "DIE", "RON",
 }
+LV_NUMBER = re.compile(r"\d{11}|\d{9}")  # 9 digits: registrations from before the current format
 
 
 def lv_record(row: dict) -> dict:
@@ -54,15 +50,15 @@ def lv_record(row: dict) -> dict:
         raise Skip("a person's business (individual merchant, farm or fishing holding)")
     if kind not in LV_FORMS:
         raise Skip(f"entity type not reviewed: {kind or 'none'}")
-    number, name = _clean(row.get("number")), _clean(row.get("name"))
-    if not number.isdigit() or not name:
+    number, name = _clean(row.get("regcode")), _clean(row.get("name"))
+    if not LV_NUMBER.fullmatch(number) or not name:
         raise Skip("no number or name")
     terminated = _clean(row.get("terminated"))[:10]
     address = _clean(row.get("address"))
     return {
         "directoryId": mint("LV", "RA000423", number),
         "legalName": name,
-        "legalForm": _clean(row.get("typeText")) or LV_FORMS[kind],
+        "legalForm": _clean(row.get("type_text")) or None,
         "legalJurisdiction": "LV",
         "registrationAuthority": "LV-UR",
         "registrationNumber": number,
@@ -76,10 +72,10 @@ def lv_record(row: dict) -> dict:
 
 
 LATVIA = Profile(
-    source="lv-ur", job="ingest-lv", store="lv-ur", filename="lv-ur-register", extension=".csv",
-    file_url=("https://data.gov.lv/dati/dataset/4de9697f-850b-45ec-8bba-61fa09ce932f/resource/"
-              "25e80bf3-f107-4ab4-89ef-251b5b9374e9/download/register.csv"),
-    guard_names=True, ra="RA000423", read=table(LV_COLUMNS, fallback_encoding="utf-8"), mapper=lv_record)
+    source="lv-ur", job="ingest-lv", store="lv-ur", filename="lv-ur", extension=".tar.gz", file_url="",
+    guard_names=True, ra="RA000423", read=snapshot_read("lv"), mapper=lv_record,
+    locate=locate_for("lv-ur"), fetch=fetch_for(), tidy=tidy)
+
 
 # ---- Texas: Comptroller of Public Accounts, Active Franchise Taxpayers ----
 

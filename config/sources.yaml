@@ -603,12 +603,15 @@ sources:
       summary: >-
         The Register of Enterprises' dataset "uz" on data.gov.lv (an EU high-value dataset; licence CC0-1.0 on the
         dataset; updated daily): one CSV (about 129 MB) of every legal subject with its type, legal address, name,
-        registration number, registration date and removal date. Individual merchants, farm and fishing holdings
-        (people's businesses) are dropped at the first step. Approved by the owner on 2026-12-03.
+        registration number, registration date and removal date. Individual merchants and enterprises, farm,
+        fishing and family holdings (people's businesses) are dropped at the first step. Approved by the owner on
+        2026-12-03. Owner-supplied since 2026-12-04: data.gov.lv redirects scripted downloads to a login-type path
+        while a browser gets the file, so the owner downloads it by hand (data-downloads' tools/clean_lv.py), and the
+        register is asked to allow automated downloads.
       verified: false
-    # Built 2026-12-03 on trial: lc_ingest.bulk_batch5 LATVIA, the daily CSV read once a week.
+    # Built 2026-12-03 on trial: lc_ingest.bulk_batch5 LATVIA; since 2026-12-04 the owner-supplied bundle in intake/lv-ur/.
     pipeline: {stage: trial, job: ingest-lv, image: ingest-bulk, store: lv-ur, records_as: lv-ur,
-               label: Register of Enterprises (Latvia), refresh: weekly,
+               label: Register of Enterprises (Latvia), refresh: when the owner adds a download,
                dataset: "Uzņēmumu reģistrs (data.gov.lv)",
                attribution: "Latvijas Republikas Uzņēmumu reģistrs (Register of Enterprises of the Republic of Latvia), via data.gov.lv."}
 
