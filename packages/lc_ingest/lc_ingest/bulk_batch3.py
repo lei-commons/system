@@ -53,6 +53,14 @@ class Columns:
     def __init__(self, required: dict, optional: dict = None):
         self.required, self.optional = required, optional or {}
 
+    def found_in(self, header) -> bool:
+        """Whether ``header`` has every required column."""
+        try:
+            self.resolve(header, "")
+        except ValueError:
+            return False
+        return True
+
     def resolve(self, header, what: str) -> dict:
         have = {}
         for name in header:
@@ -66,8 +74,9 @@ class Columns:
             elif field in self.required:
                 missing.append(field)
         if missing:
-            raise ValueError(f"{what}: no column for {missing} (looked for "
-                             f"{[self.required[m] for m in missing]}); the file has {[_clean(h) for h in header][:60]}")
+            # what the file has first: a log line cut short still shows it
+            raise ValueError(f"{what} has {[_clean(h) for h in header][:60]}, and no column for {missing} (looked "
+                             f"for {[self.required[m] for m in missing]})")
         return found
 
 
@@ -371,7 +380,7 @@ def anbi_read(binary_file):
                 xmls = [n for n in files if n.lower().endswith(".xml")]
                 if xmls:
                     with z.open(max(xmls, key=lambda n: z.getinfo(n).file_size)) as f:
-                        yield from _by_columns(xml_records(f), "the ANBI XML file")
+                        yield from _by_columns(xml_records(f, want=NL_COLUMNS.found_in), "the ANBI XML file")
                     return
                 jsons = [n for n in files if n.lower().endswith(".json")]
                 if jsons:
@@ -401,22 +410,52 @@ def _by_columns(records, what: str):
         raise ValueError(f"{what}: no records")
 
 
-def xml_records(binary_file):
-    """The repeated records of an XML file, as {child name: text}: the first element whose children are all
-    leaves (at least two) sets the record tag, and every element with that tag is a record. Streamed."""
+def xml_records(binary_file, want=None):
+    """The repeated records of an XML file, as {leaf name: text} (nested leaves flattened, the first of a name kept).
+
+    With ``want`` (a test on a record's names), the record tag is the first whose record passes it, so neither a
+    header block before the records nor a nested element inside them (an address, say) is taken for the records
+    (nl-anbi, 2026-12-05). Without it, the first tag, among elements with at least two leaves, that occurs twice.
+    Nothing found: the error names each candidate tag with its leaf names (never a value). Streamed."""
     import xml.etree.ElementTree as ET
 
     def local(tag):
         return tag.rsplit("}", 1)[-1]
 
-    record_tag = None
+    def leaves(el):
+        out = {}
+        for d in el.iter():
+            if d is not el and len(d) == 0:
+                out.setdefault(local(d.tag), (d.text or "").strip())
+        return out
+
+    record_tag, first, candidates = None, {}, {}
     for _, el in ET.iterparse(binary_file):
-        children = list(el)
-        if record_tag is None and len(children) >= 2 and all(len(c) == 0 for c in children):
-            record_tag = el.tag
+        if record_tag is None:
+            if len(el) == 0:
+                continue
+            rec = leaves(el)
+            if len(rec) < 2:
+                continue
+            candidates.setdefault(local(el.tag), sorted(rec)[:20])
+            if want is not None:
+                if not want(list(rec)):
+                    continue
+                record_tag = el.tag
+            elif el.tag in first:
+                record_tag = el.tag
+                yield first.pop(el.tag)
+            else:
+                first[el.tag] = rec
+                continue
         if el.tag == record_tag:
-            yield {local(c.tag): (c.text or "").strip() for c in children}
+            yield leaves(el)
             el.clear()
+    if record_tag is None:
+        if want is None and len(first) == 1:  # a file of exactly one record
+            yield next(iter(first.values()))
+            return
+        raise ValueError(f"no records found; the elements with fields are {dict(list(candidates.items())[:10])}")
 
 
 def json_records(doc):
