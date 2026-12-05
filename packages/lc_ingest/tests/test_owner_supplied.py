@@ -315,3 +315,12 @@ def test_ukraine_reads_the_latest_snapshot_and_maps_each_entity():
     assert bank["legalStatus"] == "зареєстровано" and bank["incorporationDate"] == "1991-10-14"
     assert forest["dissolutionDate"] == "2019-07-02" and "otherNames" not in forest
     assert UKRAINE.locate is not None and UKRAINE.fetch is not None  # read from intake/ua-edr/, never the internet
+
+
+def test_ukraine_leaves_out_dates_that_cannot_be_right():
+    from lc_ingest.owner_supplied import ua_date
+
+    today = date(2026, 12, 5)
+    assert ua_date("1991-10-14", today) == "1991-10-14"
+    assert ua_date("0001-01-01", today) is None and ua_date("1111-11-11", today) is None
+    assert ua_date("2027-01-01", today) is None and ua_date("", today) is None
