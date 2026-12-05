@@ -16,7 +16,8 @@ way. The tool:
    stop it;
 5. recomputes every part's record count and Merkle root, and the snapshot root, and compares
    them with the day's manifest. With --out it also writes the day's parts.
-Memory stays small: everything is a stream ordered by (shard, id).
+Memory stays small: everything is a stream ordered by (shard, id), and the full snapshot's parts, all open at once
+for the merge, are read in small batches.
 """
 
 from __future__ import annotations
@@ -122,13 +123,18 @@ def check_signature(store, date, required, identity=SIGNER, issuer=ISSUER) -> st
     return "verified"
 
 
-def _rows(store, entry, day):
+# A full snapshot's parts are all open at once (merged in (shard, id) order), so each holds only a small batch:
+# 50,000 rows each across 331 parts took a GitHub runner's 7.9 GB in 90 s (verify, 2026-12-05).
+MERGED_BATCH_ROWS = 1_000
+
+
+def _rows(store, entry, day, batch_size=50_000):
     """The rows of one file, after checking its SHA-256 against the manifest entry."""
     path = store.fetch(entry["object"], f"{day}/{entry['name']}")
     try:
         if sha256_file(path) != entry["sha256"]:
             raise VerifyError(f"{entry['name']} doesn't match its SHA-256")
-        for batch in pq.ParquetFile(path).iter_batches(batch_size=50_000):
+        for batch in pq.ParquetFile(path).iter_batches(batch_size=batch_size):
             yield from batch.to_pylist()
     finally:
         store.done(path)
@@ -190,8 +196,8 @@ def state_stream(store, chain, kind):
     key = KEYS[kind]
     shards = (anchor.get("layout") or {}).get("shards", SHARDS)
     part_entries = [f for f in anchor["files"] if f["kind"] == kind]
-    stream = _ordered(heapq.merge(*(_keyed(_rows(store, f, anchor["date"]), key, shards) for f in part_entries),
-                                  key=lambda kr: kr[0]))
+    stream = _ordered(heapq.merge(*(_keyed(_rows(store, f, anchor["date"], MERGED_BATCH_ROWS), key, shards)
+                                    for f in part_entries), key=lambda kr: kr[0]))
     change_kind = CHANGES_KIND if kind == ENTITY_KIND else RELATIONSHIP_CHANGES_KIND
     for step in steps:
         if (step.get("layout") or {}).get("shards", SHARDS) != shards:
