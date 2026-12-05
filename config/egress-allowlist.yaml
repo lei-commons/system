@@ -44,6 +44,8 @@ registry_hosts:
   # Taiwan's tax registrations (tw-mof-tax). The ABN extract (au-abr-abn) is on data.gov.au, already listed.
   - www.data.gouv.fr
   - media.interieur.gouv.fr
+  # France's SIRENE (fr-insee-sirene, approved 2026-11-16): data.gouv.fr serves INSEE's monthly stock files here.
+  - static.data.gouv.fr
   - datos.jus.gob.ar
   - eip.fia.gov.tw
   # With the sources (system PR "sources batch 3", approved on /admin): Cyprus's register (cy-drcor, data.gov.cy),
