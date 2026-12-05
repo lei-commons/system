@@ -250,8 +250,12 @@ main:
         value: job
         in:
         - ingest-fr-sirene
+        - ingest-no
         - ingest-ua
+        - ingest-cz-res
         - ingest-nl-anbi
+        - ingest-us-fdic
+        - ingest-us-ncua
         steps:
         - trial_run:
             try:

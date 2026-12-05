@@ -46,6 +46,12 @@ registry_hosts:
   - media.interieur.gouv.fr
   # France's SIRENE (fr-insee-sirene, approved 2026-11-16): data.gouv.fr serves INSEE's monthly stock files here.
   - static.data.gouv.fr
+  # With the sources approved by the owner (batch 6, 2026-12-05): Norway's register (no-brreg, approved 2026-11-16),
+  # Czechia's RES (cz-csu-res), the FDIC's BankFind API (us-fdic-institutions) and NCUA's call report files.
+  - data.brreg.no
+  - opendata.csu.gov.cz
+  - api.fdic.gov
+  - ncua.gov
   - datos.jus.gob.ar
   - eip.fia.gov.tw
   # With the sources (system PR "sources batch 3", approved on /admin): Cyprus's register (cy-drcor, data.gov.cy),
