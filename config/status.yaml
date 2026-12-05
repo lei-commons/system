@@ -75,6 +75,21 @@ sources:
     active: [Active]
     dissolved: [Cessée]
 
+  no-brreg:                 # derived from the register's flags (lc_ingest.bulk_batch6)
+    active: [Registrert]
+    in-liquidation: [Under avvikling, Under tvangsavvikling, Konkurs]
+
+  cz-csu-res:
+    active: [Aktivní]
+    dissolved: [Zaniklý]
+
+  us-fdic-institutions:
+    active: [Active]
+    inactive: [Inactive]
+
+  us-ncua-credit-unions:
+    active: [Active]
+
   lv-ur:
     active: [Registered]
     dissolved: [Removed from the register]   # removed, or reorganised away
