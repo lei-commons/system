@@ -26,6 +26,7 @@ main:
         - ingest-au
         - ingest-jp
         - ingest-ca
+        - ingest-lv
         - ingest-au-abn
         - ingest-us-irs
         - ingest-us-nppes
@@ -248,7 +249,6 @@ main:
       for:
         value: job
         in:
-        - ingest-lv
         - ingest-ua
         - ingest-nl-anbi
         steps:

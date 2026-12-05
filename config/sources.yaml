@@ -610,7 +610,7 @@ sources:
         register is asked to allow automated downloads.
       verified: false
     # Built 2026-12-03 on trial: lc_ingest.bulk_batch5 LATVIA; since 2026-12-04 the owner-supplied bundle in intake/lv-ur/.
-    pipeline: {stage: trial, job: ingest-lv, image: ingest-bulk, store: lv-ur, records_as: lv-ur,
+    pipeline: {stage: production, job: ingest-lv, image: ingest-bulk, store: lv-ur, records_as: lv-ur,
                label: Register of Enterprises (Latvia), refresh: when the owner adds a download,
                dataset: "Uzņēmumu reģistrs (data.gov.lv)",
                attribution: "Latvijas Republikas Uzņēmumu reģistrs (Register of Enterprises of the Republic of Latvia), via data.gov.lv."}
