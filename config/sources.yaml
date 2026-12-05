@@ -1663,3 +1663,489 @@ sources:
         is paid). High legal and sanctions risk, and the host often blocks foreign addresses. Listed for
         completeness; not recommended without a legal and sanctions review.
       verified: false
+
+  # ---- Global scan, 2026-12-05 (owner: expand to every country with company data available) ----
+  # Desk research from publishers' and third-party pages only: nothing downloaded, no accounts, no APIs called.
+  # Every figure and format is to be confirmed when the source is built (as for us-pa-dos and lv-ur).
+  # docs: lei-commons/docs 06-sources/global-scan-2026-12-05.md.
+
+  - id: us-oh-sos
+    name: "Ohio Secretary of State business reports"
+    country: "US"
+    access: open
+    method: bulk
+    licence: "public records (no licence stated)"
+    cadence: monthly
+    status: active
+    url: https://www.ohiosos.gov/businesses/business-reports/download-business-report/
+    terms_url: https://www.ohiosos.gov/businesses/business-reports/
+    assessment:
+      risk: medium
+      commercial: "likely allowed (public records offered for free download); not stated"
+      attribution: "not stated (credit the Ohio Secretary of State as good practice)"
+      summary: >-
+        The Secretary of State offers business reports for free download, generated monthly (the second Saturday)
+        from its filings: new and existing entities. No phone numbers or emails in them; no trade-name list.
+        Size unverified (Ohio has well over a million entities, many inactive). Report layouts to be read on build.
+      verified: false
+
+  - id: us-vt-sos
+    name: "Vermont Secretary of State business registrations (bulk database download)"
+    country: "US"
+    access: open
+    method: bulk
+    licence: "public records (no licence stated)"
+    cadence: weekly
+    status: active
+    url: https://bizfilings.vermont.gov
+    terms_url: https://sos.vermont.gov/business-services/business-filings
+    assessment:
+      risk: medium
+      commercial: "unclear (public records); not stated"
+      attribution: "not stated"
+      summary: >-
+        The Secretary of State's office told the legislature (2025) that a full bulk download of its records is
+        offered, refreshed weekly ("Bulk Database Download" in the online services, by registration type).
+        Business entities only would be kept; assumed business names (trade names, often people's) left out.
+        Roughly 100-200k entities (estimate).
+      verified: false
+
+  - id: us-va-scc
+    name: "Virginia State Corporation Commission business entities (CIS open data files)"
+    country: "US"
+    access: open
+    method: bulk
+    licence: "public records (no licence stated)"
+    cadence: weekly
+    status: active
+    url: https://cis.scc.virginia.gov
+    terms_url: https://www.scc.virginia.gov
+    assessment:
+      risk: medium
+      commercial: "unclear; not stated"
+      attribution: "not stated"
+      summary: >-
+        Since 2020 the SCC's Clerk's Information System publishes open data files of business entities (name,
+        type, status, creation date, addresses), weekly; the 2026-11-21 scan had found only the paid feed.
+        Officer names are in the files and would never be read. Roughly 1M+ entities including inactive (estimate).
+      verified: false
+
+  - id: us-ak-corps
+    name: "Alaska Division of Corporations corporations directory"
+    country: "US"
+    access: open
+    method: bulk
+    licence: "public records (no licence stated)"
+    cadence: irregular
+    status: active
+    url: https://www.commerce.alaska.gov/web/cbpl/Corporations
+    terms_url: https://www.commerce.alaska.gov/web/cbpl/Corporations
+    assessment:
+      risk: medium
+      commercial: "unclear; not stated"
+      attribution: "not stated"
+      summary: >-
+        A free corporations directory download (one large CSV) is reported by third parties; not yet confirmed on
+        the state's own pages. About 100-150k entities (estimate).
+      verified: false
+
+  - id: us-usaspending-recipients
+    name: "USAspending.gov federal award recipients"
+    country: "US"
+    access: open
+    method: bulk
+    licence: "US government work (public domain)"
+    cadence: daily
+    status: active
+    url: https://www.usaspending.gov/download_center/custom_award_data
+    terms_url: https://www.usaspending.gov/about
+    assessment:
+      risk: low
+      commercial: "allowed (public domain)"
+      attribution: "not required (credit USAspending.gov as good practice)"
+      summary: >-
+        Every recipient of federal contracts, grants and loans: legal business name, UEI, address, business types.
+        Individuals (and sole proprietors flagged as such) would be skipped at the first step. Hundreds of thousands
+        of organisations; overlaps the IRS and SEC sources, adds contractors and grantees.
+      verified: false
+
+  - id: us-fdic-institutions
+    name: "FDIC BankFind insured institutions"
+    country: "US"
+    access: open
+    method: api
+    licence: "US government work (public domain)"
+    cadence: daily
+    status: active
+    url: https://banks.data.fdic.gov/docs/
+    terms_url: https://www.fdic.gov/policies/privacy
+    assessment:
+      risk: low
+      commercial: "allowed (public domain)"
+      attribution: "not required"
+      summary: >-
+        Every FDIC-insured bank and savings institution, active and historical (about 27k), with certificate number,
+        name, charter, status, dates and headquarters. Small but authoritative; complements FFIEC NIC.
+      verified: false
+
+  - id: us-ncua-credit-unions
+    name: "NCUA federally insured credit unions"
+    country: "US"
+    access: open
+    method: bulk
+    licence: "US government work (public domain)"
+    cadence: quarterly
+    status: active
+    url: https://ncua.gov/analysis/credit-union-corporate-call-report-data/quarterly-data
+    terms_url: https://ncua.gov/policies
+    assessment:
+      risk: low
+      commercial: "allowed (public domain)"
+      attribution: "not required"
+      summary: >-
+        About 4,500 federally insured credit unions from the quarterly call report data: charter number, name,
+        address, status. Small; fills a gap in the financial-institution layer.
+      verified: false
+
+  - id: ca-statcan-odbus
+    name: "Statistics Canada Open Database of Businesses (ODBus)"
+    country: "CA"
+    access: open
+    method: bulk
+    licence: "Open Government Licence - Canada"
+    cadence: irregular
+    status: active
+    url: https://www.statcan.gc.ca/en/lode/databases/odb
+    terms_url: https://open.canada.ca/en/open-government-licence-canada
+    assessment:
+      risk: medium
+      commercial: "allowed (OGL-Canada, with attribution)"
+      attribution: "required (Statistics Canada, OGL-Canada)"
+      summary: >-
+        About 450k businesses compiled from municipal business licence lists across Canada: name, address,
+        industry. Many are sole proprietors under a person's name, so only names with a legal-form marker (Inc.,
+        Ltd., Corp., ...) would be kept. Not a register: no registration numbers; matched to existing records by name
+        and address only. Last release dates to be checked.
+      verified: false
+
+  - id: rs-apr
+    name: "Serbia Business Registers Agency (APR) open data"
+    country: "RS"
+    access: open
+    method: bulk
+    licence: "unverified (open data portal)"
+    cadence: monthly
+    status: active
+    url: https://data.apr.gov.rs
+    terms_url: https://www.apr.gov.rs
+    assessment:
+      risk: medium
+      commercial: "unclear"
+      attribution: "unverified"
+      summary: >-
+        A third-party guide reports APR's open data portal with a monthly file of every registered company (name,
+        legal form, status, founding date, activity, municipality); companies only, entrepreneurs not included.
+        About 130-140k companies (Serbia has about 406k business entities including entrepreneurs). Portal and
+        licence to be confirmed.
+      verified: false
+
+  - id: xk-arbk
+    name: "Kosovo Business Registration Agency (ARBK) open data"
+    country: "XK"
+    access: open
+    method: bulk
+    licence: "unverified (public register, use within the law)"
+    cadence: irregular
+    status: active
+    url: https://arbk.rks-gov.net
+    terms_url: https://arbk.rks-gov.net
+    assessment:
+      risk: medium
+      commercial: "unclear"
+      attribution: "unverified"
+      summary: >-
+        ARBK's Open Data section is reported to offer Excel and JSON lists of registered and dissolved businesses.
+        Individual businesses (biznes individual, a person's) would be skipped; companies, partnerships and other
+        legal persons kept. About 240k businesses in all, a minority legal persons (estimate).
+      verified: false
+
+  - id: mk-crm
+    name: "North Macedonia Central Registry open data"
+    country: "MK"
+    access: open
+    method: bulk
+    licence: "unverified"
+    cadence: irregular
+    status: active
+    url: https://www.crm.com.mk/mk/otvoreni-podatoci
+    terms_url: https://www.crm.com.mk
+    assessment:
+      risk: medium
+      commercial: "unclear"
+      attribution: "unverified"
+      summary: >-
+        The Central Registry's site has an open-data section ("otvoreni podatoci"); its open data for civil
+        society organisations was being expanded (OGP commitment MK0148). Whether the company register is in it, in
+        bulk, is not confirmed. About 80k active companies (estimate).
+      verified: false
+
+  - id: lu-lbr
+    name: "Luxembourg Trade and Companies Register (RCS) high-value data"
+    country: "LU"
+    access: open
+    method: bulk
+    licence: "CC0 (most of Luxembourg's high-value datasets; to be confirmed for this one)"
+    cadence: daily
+    status: active
+    url: https://data.public.lu/en/pages/fact-sheets/hvd/
+    terms_url: https://data.public.lu/en/pages/fact-sheets/hvd/
+    assessment:
+      risk: medium
+      commercial: "likely allowed (CC0 for about 90% of Luxembourg's high-value datasets)"
+      attribution: "not required under CC0"
+      summary: >-
+        Luxembourg publishes its EU high-value datasets as API and bulk downloads on a dedicated platform,
+        synchronised with data.public.lu, mostly CC0. Whether Luxembourg Business Registers' company basic data is
+        there is not confirmed. About 150k registered entities (estimate).
+      verified: false
+
+  - id: pt-rco
+    name: "Portugal Registo Comercial Online (Dados Abertos Justiça)"
+    country: "PT"
+    access: open
+    method: bulk
+    licence: "unverified (dados.gov.pt)"
+    cadence: monthly
+    status: active
+    url: https://dados.gov.pt/en/datasets/rco/
+    terms_url: https://dados.gov.pt/en/datasets/rco/
+    assessment:
+      risk: medium
+      commercial: "unclear"
+      attribution: "unverified"
+      summary: >-
+        A monthly dataset from the Ministry of Justice's open data (dados.justica.gov.pt), harvested to dados.gov.pt.
+        It may hold registry acts (publications) rather than one row per company; its last update seen was
+        2025-04. The full register (IRN, SIRCom) has no free bulk download. To be read before building.
+      verified: false
+
+  - id: se-scb-fdr
+    name: "Statistics Sweden company register (Företagsregistret), free basic data"
+    country: "SE"
+    access: open
+    method: api
+    licence: "unverified (free high-value data)"
+    cadence: monthly
+    status: active
+    url: https://www.scb.se/vara-tjanster/bestall-data-och-statistik/foretagsregistret/avgiftsfria-uppgifter-i-foretagsregistret/
+    terms_url: https://www.scb.se/vara-tjanster/oppna-data/vardefulla-datamangder-hvd/
+    assessment:
+      risk: medium
+      commercial: "likely allowed (EU high-value data are free for reuse)"
+      attribution: "unverified"
+      summary: >-
+        SCB offers basic company data from its business register free of charge through an API (a new version due
+        September 2026), as an EU high-value dataset. Sole traders (enskild firma, a person's) would be skipped.
+        About 1.2M legal persons (estimate). An alternative to se-bolagsverket, whose own API needs an agreement.
+      verified: false
+
+  - id: ar-arca-padron
+    name: "Argentina ARCA (ex-AFIP) taxpayer register, legal persons"
+    country: "AR"
+    access: open
+    method: bulk
+    licence: "unverified (public taxpayer register)"
+    cadence: monthly
+    status: active
+    url: https://www.afip.gob.ar/genericos/cInscripcion/archivoCompleto.asp
+    terms_url: https://www.afip.gob.ar
+    assessment:
+      risk: medium
+      commercial: "unclear"
+      attribution: "unverified"
+      summary: >-
+        The tax agency publishes its full register of taxpayers' tax condition as a download. Only legal persons
+        (CUIT 30, 33 and 34) would be kept; CUIT 20, 23, 24 and 27 are people and skipped at the first step, as for
+        Peru. About 1M+ legal persons; overlaps ar-rns (companies), adds associations and others.
+      verified: false
+
+  - id: py-set-ruc
+    name: "Paraguay SET (DNIT) RUC list, legal persons"
+    country: "PY"
+    access: open
+    method: bulk
+    licence: "unverified (public list)"
+    cadence: daily
+    status: active
+    url: https://www.dnit.gov.py
+    terms_url: https://www.dnit.gov.py
+    assessment:
+      risk: medium
+      commercial: "unclear"
+      attribution: "unverified"
+      summary: >-
+        The tax authority publishes the list of RUC numbers with names as downloadable files. Only legal persons
+        (RUC 80...) would be kept; people's RUCs skipped at the first step. The 2026-11-21 scan set it aside as
+        mostly people; filtering as for Peru makes it usable. About 100k legal persons (estimate).
+      verified: false
+
+  - id: do-dgii-rnc
+    name: "Dominican Republic DGII RNC register, legal persons"
+    country: "DO"
+    access: open
+    method: bulk
+    licence: "unverified (public list)"
+    cadence: daily
+    status: active
+    url: https://dgii.gov.do/app/WebApps/Consultas/RNC/DGII_RNC.zip
+    terms_url: https://dgii.gov.do
+    assessment:
+      risk: medium
+      commercial: "unclear"
+      attribution: "unverified"
+      summary: >-
+        The tax authority's downloadable list of taxpayers (RNC). Companies have 9-digit RNCs; people use their
+        11-digit cédula and would be skipped at the first step. About 200k legal persons (estimate).
+      verified: false
+
+  - id: oo-bods-entities
+    name: "Open Ownership register: entity statements only (BODS)"
+    country: "*"
+    access: open
+    method: bulk
+    licence: "unverified (Open Ownership publishes under open licences)"
+    cadence: irregular
+    status: active
+    url: https://register.openownership.org
+    terms_url: https://www.openownership.org
+    assessment:
+      risk: high
+      commercial: "unclear"
+      attribution: "required (Open Ownership and the original registers)"
+      summary: >-
+        Beneficial-ownership data in the BODS standard from several countries' open registers (for example Kenya,
+        Armenia, Denmark, Slovakia, the UK). Only entity statements (companies) would be read; person statements and
+        ownership links never. It would add countries with no other open company list (Kenya, Armenia), but it is
+        built around people, so it needs care and the owner's explicit view.
+      verified: false
+
+  # Free, but the register asks for an account, a key or a licence agreement: only the owner can create it
+  # (agents never create accounts). Once the owner enters the credential (owner-key), the gateway sends it.
+
+  - id: at-firmenbuch-hvd
+    name: "Austria company register (Firmenbuch) high-value data"
+    country: "AT"
+    access: owner-key
+    method: api
+    licence: "CC BY 4.0 (reported; high-value data free since 2025)"
+    cadence: daily
+    status: awaiting-owner
+    url: https://www.data.gv.at
+    terms_url: https://www.justiz.gv.at
+    assessment:
+      risk: medium
+      commercial: "likely allowed (CC BY 4.0, reported)"
+      attribution: "required (CC BY)"
+      summary: >-
+        Austria's Firmenbuch high-value data are reported free since January 2025, licence applications answered in
+        about four weeks; access needs an ID Austria login (an Austrian identity), which only the owner, or someone
+        the owner asks, can hold. About 220k registered companies (estimate).
+      verified: false
+
+  - id: hr-sudreg
+    name: "Croatia court register (Sudski registar) open data API"
+    country: "HR"
+    access: owner-key
+    method: api
+    licence: "unverified"
+    cadence: daily
+    status: awaiting-owner
+    url: https://sudreg-data.gov.hr
+    terms_url: https://sudreg-data.gov.hr
+    assessment:
+      risk: medium
+      commercial: "unclear"
+      attribution: "unverified"
+      summary: >-
+        The Ministry of Justice's open-data REST API (daily, XML or JSON) needs a registered account (client ID and
+        secret after e-mail confirmation). About 370k legal entities (vendor figure).
+      verified: false
+
+  - id: gr-gemi
+    name: "Greece General Commercial Registry (GEMI) open data API"
+    country: "GR"
+    access: owner-key
+    method: api
+    licence: "unverified"
+    cadence: daily
+    status: awaiting-owner
+    url: https://opendata.businessportal.gr
+    terms_url: https://opendata.businessportal.gr
+    assessment:
+      risk: medium
+      commercial: "unclear"
+      attribution: "unverified"
+      summary: >-
+        GEMI's Open Data API (GEMI number, name, tax number, legal form, status, registration date) needs a key
+        issued to a named account. Rate limits are reported to be tight (about 8 requests a minute). Several hundred
+        thousand companies (estimate).
+      verified: false
+
+  - id: be-kbo
+    name: "Belgium Crossroads Bank for Enterprises (KBO/BCE) open data"
+    country: "BE"
+    access: owner-key
+    method: bulk
+    licence: "KBO open data licence (free; agreement required)"
+    cadence: monthly
+    status: awaiting-owner
+    url: https://economie.fgov.be/en/themes/enterprises/crossroads-bank-enterprises/services-everyone/public-data-available-reuse
+    terms_url: https://economie.fgov.be/en/themes/enterprises/crossroads-bank-enterprises/services-everyone/public-data-available-reuse
+    assessment:
+      risk: low
+      commercial: "allowed under the agreement"
+      attribution: "required"
+      summary: >-
+        Free monthly full and daily update files of every enterprise, but downloading needs a login and a signed
+        reuse agreement, which only the owner can make. Natural-person enterprises would be skipped. About 1M+
+        legal persons. Listed as blocked in the 2026-11-21 scan; here so the owner can choose to register.
+      verified: false
+
+  - id: dk-cvr
+    name: "Denmark Central Business Register (CVR)"
+    country: "DK"
+    access: owner-key
+    method: api
+    licence: "free (Danish basic data)"
+    cadence: daily
+    status: awaiting-owner
+    url: https://datacvr.virk.dk
+    terms_url: https://datacvr.virk.dk
+    assessment:
+      risk: low
+      commercial: "allowed (free basic data)"
+      attribution: "unverified"
+      summary: >-
+        Free, but system access needs a user ID and password from the Danish Business Authority. Sole
+        proprietorships (enkeltmandsvirksomhed) would be skipped. About 800k entities. Listed as blocked in the
+        2026-11-21 scan; here so the owner can choose to apply.
+      verified: false
+
+  - id: kr-fsc-corp
+    name: "Korea Financial Services Commission corporate basic information (data.go.kr)"
+    country: "KR"
+    access: owner-key
+    method: api
+    licence: "Korea Open Government Licence (unverified type)"
+    cadence: daily
+    status: awaiting-owner
+    url: https://www.data.go.kr
+    terms_url: https://www.data.go.kr
+    assessment:
+      risk: medium
+      commercial: "unverified (KOGL type to be checked)"
+      attribution: "required (KOGL)"
+      summary: >-
+        Corporate basic information APIs on data.go.kr need a free service key tied to an account. About 1.1M
+        corporations. Listed as blocked in the 2026-11-21 scan; here so the owner can choose to register.
+      verified: false
