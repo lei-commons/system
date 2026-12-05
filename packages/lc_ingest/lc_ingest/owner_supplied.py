@@ -209,6 +209,19 @@ UA_CODE = re.compile(r"\d{8}")
 ua_read = snapshot_read("ua")
 
 
+def ua_date(value, today: date | None = None) -> str | None:
+    """A date the register gives, or None for one that can't be right: before 1600 (9,203 in the first trial, the
+    register's placeholders) or after today."""
+    value = _clean(value)
+    if not value:
+        return None
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return value if 1600 <= day.year and day <= (today or datetime.now(timezone.utc).date()) else None
+
+
 def ua_record(row: dict) -> dict:
     code, name = _clean(row.get("edrpou")), _clean(row.get("name"))
     if not UA_CODE.fullmatch(code) or not name:
@@ -223,8 +236,8 @@ def ua_record(row: dict) -> dict:
         "registrationAuthority": "UA-EDR",
         "registrationNumber": code,
         "legalStatus": _clean(row.get("status")) or None,
-        "incorporationDate": _clean(row.get("registered")) or None,
-        "dissolutionDate": _clean(row.get("terminated")) or None,
+        "incorporationDate": ua_date(row.get("registered")),
+        "dissolutionDate": ua_date(row.get("terminated")),
         "recordMode": "mirror",
     }
 
