@@ -52,6 +52,8 @@ registry_hosts:
   - opendata.csu.gov.cz
   - api.fdic.gov
   - ncua.gov
+  # Estonia's e-Business Register open data (ee-rik): the owner accepted its terms for lei-commons on 2026-12-05.
+  - avaandmed.ariregister.rik.ee
   - datos.jus.gob.ar
   - eip.fia.gov.tw
   # With the sources (system PR "sources batch 3", approved on /admin): Cyprus's register (cy-drcor, data.gov.cy),

@@ -251,6 +251,7 @@ main:
         in:
         - ingest-fr-sirene
         - ingest-no
+        - ingest-ee
         - ingest-ua
         - ingest-cz-res
         - ingest-nl-anbi

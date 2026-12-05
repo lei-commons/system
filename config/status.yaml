@@ -90,6 +90,10 @@ sources:
   us-ncua-credit-unions:
     active: [Active]
 
+  ee-rik:                   # the register's status as text
+    active: [Registrisse kantud]
+    in-liquidation: [Likvideerimisel, Pankrotis]
+
   lv-ur:
     active: [Registered]
     dissolved: [Removed from the register]   # removed, or reorganised away
