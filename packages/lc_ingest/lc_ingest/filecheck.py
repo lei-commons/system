@@ -27,7 +27,7 @@ FILE_ERRORS = (BadFile, zipfile.BadZipFile, zlib.error, EOFError, gzip.BadGzipFi
 
 
 def kind_for(filename: str) -> str:
-    """The format to check, from the file's name: zip, gzip, csv, json or other."""
+    """The format to check, from the file's name: zip, gzip, csv, json, parquet or other."""
     name = filename.lower()
     if name.endswith((".zip", ".xlsx")):
         return "zip"
@@ -37,6 +37,8 @@ def kind_for(filename: str) -> str:
         return "csv"
     if name.endswith(".json"):
         return "json"
+    if name.endswith(".parquet"):
+        return "parquet"
     return "other"
 
 
@@ -94,6 +96,13 @@ def check(path: str, kind: str = None, encoding: str = "utf-8") -> None:
         first = head.split(b"\n", 1)[0]
         if b"," not in first and b"\t" not in first and b";" not in first and b"|" not in first:
             raise BadFile("the first line isn't a delimited header")
+    elif kind == "parquet":
+        # A Parquet file starts and ends with "PAR1": a download cut short loses the footer.
+        with open(path, "rb") as f:
+            f.seek(-4, os.SEEK_END)
+            tail = f.read(4)
+        if not head.startswith(b"PAR1") or tail != b"PAR1":
+            raise BadFile("not a complete Parquet file (cut short, or something else was sent)")
     elif kind == "json":
         start = head.lstrip()[:1]
         if start not in (b"[", b"{"):
