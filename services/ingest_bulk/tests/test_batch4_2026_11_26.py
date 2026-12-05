@@ -86,9 +86,9 @@ def test_peru_every_word_of_the_first_trial_run_has_a_category():
     assert {w: status.category("pe-sunat-ruc", w) for w in words} == {w: (c, True) for w, c in words.items()}
 
 
-def test_batch_4_is_registered_on_trial():
+def test_batch_4_is_registered():
     from lc_core.sources import pipelines
 
     built = {p["id"]: p for p in pipelines()}
     assert PROFILES["pe-sunat-ruc"] is PERU_SUNAT and PERU_SUNAT.guard_names
-    assert built["pe-sunat-ruc"]["job"] == PERU_SUNAT.job and built["pe-sunat-ruc"]["stage"] == "trial"
+    assert built["pe-sunat-ruc"]["job"] == PERU_SUNAT.job  # its stage moves from trial to production on promotion

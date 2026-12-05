@@ -15,6 +15,7 @@ main:
         - ingest-gb
         - ingest-ny
         - ingest-co
+        - ingest-pa
         - ingest-or
         - ingest-ct
         - ingest-br
@@ -29,7 +30,9 @@ main:
         - ingest-us-irs
         - ingest-us-nppes
         - ingest-fr-rna
+        - ingest-pe-ruc
         - ingest-ar
+        - ingest-tx
         - ingest-cy
         - ingest-gb-ccew
         - ingest-si
@@ -245,11 +248,8 @@ main:
       for:
         value: job
         in:
-        - ingest-pa
         - ingest-lv
-        - ingest-pe-ruc
         - ingest-ua
-        - ingest-tx
         - ingest-nl-anbi
         steps:
         - trial_run:

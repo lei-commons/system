@@ -235,7 +235,7 @@ sources:
         pointed to this dataset and approved the source on 2026-12-03 (suggestion on the Data sources tab).
       verified: false
     # Built 2026-12-03 on trial: lc_ingest.bulk_batch4 PENNSYLVANIA, the grouped Socrata query read once a week.
-    pipeline: {stage: trial, job: ingest-pa, image: ingest-bulk, store: us-pa, records_as: us-pa-dos,
+    pipeline: {stage: production, job: ingest-pa, image: ingest-bulk, store: us-pa, records_as: us-pa-dos,
                label: Pennsylvania Department of State, refresh: weekly,
                dataset: "Registered Businesses in PA - Current by County (data.pa.gov)",
                attribution: "Source: Pennsylvania Department of State, via data.pa.gov."}
@@ -877,7 +877,7 @@ sources:
       verified: false
     # Built 2026-11-26 (owner approved the source the same day), on trial: lc_ingest.bulk_batch4 PERU_SUNAT,
     # the daily ZIP read once a week. Legal persons (RUC 20) only; natural persons are skipped at the first step.
-    pipeline: {stage: trial, job: ingest-pe-ruc, image: ingest-bulk, store: pe-ruc, records_as: pe-sunat-ruc,
+    pipeline: {stage: production, job: ingest-pe-ruc, image: ingest-bulk, store: pe-ruc, records_as: pe-sunat-ruc,
                label: SUNAT taxpayer register (Peru), refresh: weekly,
                dataset: "Padrón reducido del RUC (SUNAT)",
                attribution: "Superintendencia Nacional de Aduanas y de Administración Tributaria (SUNAT), padrón reducido del RUC."}
@@ -1115,7 +1115,7 @@ sources:
         and the taxpayer number is never kept. Approved by the owner on 2026-12-03.
       verified: false
     # Built 2026-12-03 on trial: lc_ingest.bulk_batch5 TEXAS, the Socrata CSV read once a week.
-    pipeline: {stage: trial, job: ingest-tx, image: ingest-bulk, store: us-tx, records_as: us-tx-franchise,
+    pipeline: {stage: production, job: ingest-tx, image: ingest-bulk, store: us-tx, records_as: us-tx-franchise,
                label: Texas Comptroller (franchise taxpayers), refresh: weekly,
                dataset: "Active Franchise Taxpayers (data.texas.gov)",
                attribution: "Source: Texas Comptroller of Public Accounts, via data.texas.gov."}
