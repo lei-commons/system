@@ -249,6 +249,7 @@ main:
       for:
         value: job
         in:
+        - ingest-fr-sirene
         - ingest-ua
         - ingest-nl-anbi
         steps:

@@ -71,6 +71,10 @@ sources:
     struck-off: ["скасовано"]
     inactive: ["архівний"]
 
+  fr-insee-sirene:          # INSEE's administrative state of the legal unit
+    active: [Active]
+    dissolved: [Cessée]
+
   lv-ur:
     active: [Registered]
     dissolved: [Removed from the register]   # removed, or reorganised away
