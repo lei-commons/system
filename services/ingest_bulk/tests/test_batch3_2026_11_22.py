@@ -51,7 +51,7 @@ def test_the_reader_finds_columns_by_any_documented_name_delimiter_and_encoding(
 
 def test_the_reader_stops_with_column_names_only():
     columns = Columns({"n": ("Number",)})
-    with pytest.raises(ValueError, match=r"no column for \['n'\].*the file has \['Name', 'City'\]"):
+    with pytest.raises(ValueError, match=r"has \['Name', 'City'\], and no column for \['n'\]"):
         list(table(columns)(io.BytesIO(b"Name,City\nSECRET CO,Town\n")))
 
 
@@ -172,7 +172,7 @@ def test_anbi_reads_the_workbook_in_the_zip():
 
 def test_anbi_names_the_workbook_columns_when_they_differ():
     book = xlsx([["Something", "Else"], ["SECRET", "x"]])
-    with pytest.raises(ValueError, match=r"the file has \['Something', 'Else'\]"):
+    with pytest.raises(ValueError, match=r"has \['Something', 'Else'\], and no column"):
         list(NETHERLANDS_ANBI.read(zipped({"anbi.xlsx": book})))
 
 
@@ -360,3 +360,24 @@ def test_batch_3_is_registered_on_trial():
         promoted = profile in (CANADA_CRA, US_NPPES, CYPRUS, SCOTLAND_OSCR, SLOVENIA)  # 2026-11-25, -26, -28
         assert built[profile.source]["job"] == profile.job
         assert built[profile.source]["stage"] == ("production" if promoted else "trial")
+
+
+
+def test_anbi_xml_with_a_header_block_and_nested_addresses_finds_the_records():
+    # 2026-12-05: the reader took a block of two leaves for the records; header blocks and nested parts are skipped.
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><export><kop><datum>2026-12-01</datum><versie>2</versie></kop>'
+           '<instellingen>'
+           '<instelling><fiscaalNummer>2345678</fiscaalNummer><naam>Stichting Park</naam>'
+           '<adres><straat>Laan 1</straat><vestigingsPlaats>UTRECHT</vestigingsPlaats></adres></instelling>'
+           '<instelling><fiscaalNummer>804512345</fiscaalNummer><naam>Vereniging Zo</naam>'
+           '<adres><straat>Weg 2</straat><vestigingsPlaats>Zwolle</vestigingsPlaats></adres></instelling>'
+           '</instellingen></export>')
+    kept, why = mapped(NETHERLANDS_ANBI, NETHERLANDS_ANBI.read(zipped({"anbi.xml": xml})))
+    assert [r["registrationNumber"] for r in kept] == ["002345678", "804512345"] and why == []
+    assert kept[0]["legalAddress"] == {"city": "UTRECHT", "country": "NL"}
+
+
+def test_anbi_xml_without_the_columns_names_the_candidates_never_values():
+    xml = "<a><b><x>SECRET</x><y>1</y></b><b><x>S2</x><y>2</y></b></a>"
+    with pytest.raises(ValueError, match=r"no records found; the elements with fields are \{'b': \['x', 'y'\]"):
+        list(NETHERLANDS_ANBI.read(zipped({"anbi.xml": xml})))
