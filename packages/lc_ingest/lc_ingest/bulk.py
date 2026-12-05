@@ -913,5 +913,6 @@ TAIWAN_TAX = Profile(
     read=zipped_csv(columns=TW_COLUMNS, errors="replace"), mapper=tw_record)
 
 
+# Estonia joined on 2026-12-05, once the owner accepted the e-Business Register's open-data terms for lei-commons.
 PROFILES = {p.source: p for p in (IRELAND, FINLAND, AUSTRALIA, CANADA, IRS, CCEW, AUSTRALIA_ABN, FRANCE_RNA, ARGENTINA,
-                                  TAIWAN_TAX)}
+                                  TAIWAN_TAX, ESTONIA)}

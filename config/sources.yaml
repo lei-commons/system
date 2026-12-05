@@ -631,7 +631,7 @@ sources:
     country: EE
     access: open
     method: bulk
-    licence: terms of use to accept (licence not found)
+    licence: "the e-Business Register's open-data terms (accepted by the owner for lei-commons, 2026-12-05; CC BY reported)"
     cadence: daily
     status: active
     url: https://avaandmed.ariregister.rik.ee/en/downloading-open-data
@@ -646,6 +646,13 @@ sources:
         allowed. The licence wasn't found, so the terms need reading first. Sole proprietors (FIE) would be
         dropped; beneficial owners are no longer open data (from 10 July 2026).
       verified: false
+    # Built 2026-11-22 (lc_ingest.bulk ESTONIA) and held until the owner accepted the open-data terms (2026-12-05);
+    # on trial from then: the daily basic-data CSV read once a week. The files carry no personal ID codes (since
+    # 2024-11-01); sole proprietors (FIE) skipped. GLEIF code RA000181.
+    pipeline: {stage: trial, job: ingest-ee, image: ingest-bulk, store: ee, records_as: ee-rik,
+               label: e-Business Register (Estonia), refresh: weekly,
+               dataset: "Ettevõtja rekvisiidid, lihtandmed (e-äriregister open data)",
+               attribution: "Source: Centre of Registers and Information Systems (RIK), Estonian e-Business Register open data."}
 
   - id: tw-gcis
     name: Taiwan company registration (data.gov.tw)

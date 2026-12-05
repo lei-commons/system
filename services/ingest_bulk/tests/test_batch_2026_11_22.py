@@ -133,13 +133,13 @@ def test_a_file_without_the_expected_columns_names_them_and_nothing_else():
     assert list(plain_csv(columns=("EIN",))(io.BytesIO("﻿ EIN ,NAME\n1,A\n".encode("utf-8"))))[0]["EIN"] == "1"
 
 
-def test_the_new_profiles_are_registered_and_estonia_waits():
+def test_the_new_profiles_are_registered_including_estonia():
     from lc_core.sources import pipelines
 
     built = {p["id"]: p for p in pipelines()}
-    for source in ("us-irs-eo-bmf", "gb-ccew"):
+    # Estonia waited until the owner accepted its open-data terms for lei-commons (2026-12-05).
+    for source in ("us-irs-eo-bmf", "gb-ccew", "ee-rik"):
         assert source in PROFILES and built[source]["job"] == PROFILES[source].job
-    assert "ee-rik" not in PROFILES and "ee-rik" not in built  # its terms must be accepted: the owner decides
 
 
 class ReportStore(MemStore):
