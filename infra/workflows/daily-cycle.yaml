@@ -194,7 +194,7 @@ main:
         args:
           name: ${"projects/" + project + "/locations/" + region + "/jobs/" + "build-snapshot"}
           connector_params:
-            timeout: 10800
+            timeout: 14400
       except:
         as: e
         steps:
