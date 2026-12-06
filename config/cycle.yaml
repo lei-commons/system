@@ -27,10 +27,11 @@ sources:
 
 # How long a job may run, in minutes: the job's own limit (Terraform, deploy workflows) and how long the
 # cycle waits for it. 10 to 1440. build-snapshot reads the whole directory every day, so its time grows with
-# it (78-99 min at 42M records, 2026-11-19/20): it gets more room than the default.
+# it (78-99 min at 42M records, 2026-11-19/20; 112 min at 58.6M, 2026-12-05): it gets more room than the default,
+# 240 min since 2026-12-06 (about 67M records and growing).
 timeouts_minutes:
   default: 120
-  build-snapshot: 180
+  build-snapshot: 240
   # A full reload copies the whole directory into a new database before the switch: 78 min at 42M records
   # (2026-11-20); 2026-11-26's, at 50.5M after four sources' first production runs, passed 100 min.
   load-db: 240

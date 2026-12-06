@@ -41,7 +41,7 @@ jobs:
       - name: Roll out, if the job exists
         run: |
           if gcloud run jobs describe load-db --region "${{ vars.GCP_REGION }}" >/dev/null 2>&1; then
-            gcloud run jobs update load-db --region "${{ vars.GCP_REGION }}" --image "$IMAGE:$GITHUB_SHA" --task-timeout "$(( $(yq '.timeouts_minutes."load-db" // .timeouts_minutes.default' config/cycle.yaml) * 60 ))s" --memory 16Gi --cpu 4
+            gcloud run jobs update load-db --region "${{ vars.GCP_REGION }}" --image "$IMAGE:$GITHUB_SHA" --task-timeout "$(( $(yq '.timeouts_minutes."load-db" // .timeouts_minutes.default' config/cycle.yaml) * 60 ))s" --memory 32Gi --cpu 8
           else
             echo "::notice::load-db doesn't exist yet; the image is pushed"
           fi

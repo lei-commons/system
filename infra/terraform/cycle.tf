@@ -82,7 +82,10 @@ resource "google_cloud_run_v2_job" "build_snapshot" {
       containers {
         image = "${local.image_base}/build-snapshot:latest"
         resources {
-          limits = { cpu = "4", memory = "16Gi" } # local disk is memory on Cloud Run: the build and the load keep the snapshot files there (42M records, 2026-11-18)
+          # Local disk is memory on Cloud Run: the build and the load keep the snapshot files there. 16Gi (42M records,
+          # 2026-11-18) ran out on 2026-12-06 in the first build at about 67M records (Texas, Peru, Pennsylvania and
+          # Latvia added): Cloud Run's maximum, 32Gi with 8 CPUs (the deploy workflows set the same).
+          limits = { cpu = "8", memory = "32Gi" }
         }
         env {
           name  = "LC_DATA_BUCKET"
@@ -133,7 +136,10 @@ resource "google_cloud_run_v2_job" "load_db" {
       containers {
         image = "${local.image_base}/load-db:latest"
         resources {
-          limits = { cpu = "4", memory = "16Gi" } # local disk is memory on Cloud Run: the build and the load keep the snapshot files there (42M records, 2026-11-18)
+          # Local disk is memory on Cloud Run: the build and the load keep the snapshot files there. 16Gi (42M records,
+          # 2026-11-18) ran out on 2026-12-06 in the first build at about 67M records (Texas, Peru, Pennsylvania and
+          # Latvia added): Cloud Run's maximum, 32Gi with 8 CPUs (the deploy workflows set the same).
+          limits = { cpu = "8", memory = "32Gi" }
         }
         env {
           name  = "GCP_PROJECT_ID"
