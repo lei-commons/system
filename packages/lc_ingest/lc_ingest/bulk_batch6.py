@@ -146,6 +146,11 @@ FDIC_CLASS = {"N": "National bank", "SM": "State member bank", "NM": "State non-
 def fdic_read(binary_file):
     """The institutions of one API page: rows as {field: value}."""
     doc = json.load(io.TextIOWrapper(binary_file, encoding="utf-8"))
+    if not isinstance(doc, dict) or "data" not in doc or doc.get("error") or doc.get("errors"):
+        # the first trial read no institution at all: say what came back (keys and the API's own message only)
+        keys = sorted(doc)[:20] if isinstance(doc, dict) else type(doc).__name__
+        message = str((doc.get("error") or doc.get("errors") or doc.get("message") or "") if isinstance(doc, dict) else "")[:200]
+        raise ValueError(f"the FDIC API page has no data list (it holds {keys}{'; ' + message if message else ''})")
     for item in doc.get("data") or []:
         row = item.get("data") if isinstance(item, dict) and isinstance(item.get("data"), dict) else item
         if isinstance(row, dict):
