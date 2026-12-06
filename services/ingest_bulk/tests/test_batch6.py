@@ -106,3 +106,11 @@ def test_ncua_reads_foicu_from_the_zip_and_finds_the_newest_quarter():
 
     g = Gateway()
     assert ncua_locate(g, date(2026, 12, 5)) == ("2026-09", "https://ncua.gov/files/publications/analysis/call-report-data-2026-09.zip")
+
+
+def test_an_fdic_page_without_a_data_list_names_what_came_back():
+    import pytest
+
+    with pytest.raises(ValueError, match=r"no data list \(it holds \['error', 'meta'\]; bad field"):
+        list(FDIC.read(io.BytesIO(json.dumps({"meta": {}, "error": "bad field"}).encode())))
+    assert list(FDIC.read(io.BytesIO(json.dumps({"meta": {"total": 27000}, "data": []}).encode()))) == []  # a page past the end

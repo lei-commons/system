@@ -79,6 +79,15 @@ def sirene_read(binary_file):
             yield {k: _text(v) for k, v in row.items()}
 
 
+def sirene_date(value, today: date = None) -> str | None:
+    """A date INSEE gives, or None for one that can't be right: before 1600 or after today (1,102 creation dates
+    in the future and 23 before 1600 in the first trial)."""
+    value = _clean(value)[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return None
+    return value if "1600-01-01" <= value <= (today or date.today()).isoformat() else None
+
+
 def sirene_record(row: dict) -> dict:
     category = _clean(row.get("categorieJuridiqueUniteLegale"))
     if category.startswith("1"):
@@ -100,8 +109,8 @@ def sirene_record(row: dict) -> dict:
         "registrationAuthority": "FR-SIRENE",
         "registrationNumber": siren,
         "legalStatus": STATES.get(state, state) or None,
-        "incorporationDate": _clean(row.get("dateCreationUniteLegale"))[:10] or None,
-        "dissolutionDate": (_clean(row.get("dateDebut"))[:10] or None) if state == "C" else None,
+        "incorporationDate": sirene_date(row.get("dateCreationUniteLegale")),
+        "dissolutionDate": sirene_date(row.get("dateDebut")) if state == "C" else None,
         "industryCodes": [activity] if activity else [],
         "recordMode": "mirror",
     }

@@ -109,3 +109,12 @@ def test_a_parquet_download_cut_short_is_a_bad_file(tmp_path):
     cut.write_bytes(parquet().getvalue()[:-10])
     with pytest.raises(BadFile):
         check(str(cut))
+
+
+def test_dates_that_cannot_be_right_are_left_out():
+    from lc_ingest.bulk_sirene import sirene_date
+
+    today = date(2026, 12, 6)
+    assert sirene_date("1955-01-01", today) == "1955-01-01"
+    assert sirene_date("1000-01-01", today) is None and sirene_date("2027-05-01", today) is None
+    assert sirene_date("", today) is None and sirene_date("1955", today) is None
