@@ -21,17 +21,20 @@ main:
         - ingest-br
         - ingest-in-mca
         - ingest-sg
+        - ingest-no
         - ingest-fi
         - ingest-ie
         - ingest-au
         - ingest-jp
         - ingest-ca
         - ingest-lv
+        - ingest-ee
         - ingest-au-abn
         - ingest-us-irs
         - ingest-us-nppes
         - ingest-fr-rna
         - ingest-pe-ruc
+        - ingest-ua
         - ingest-ar
         - ingest-tx
         - ingest-cy
@@ -39,7 +42,10 @@ main:
         - ingest-si
         - ingest-tw-tax
         - ingest-ca-cra
+        - ingest-nl-anbi
         - ingest-gb-oscr
+        - ingest-us-fdic
+        - ingest-us-ncua
       - failed: []
       - fallbacks:
           ingest-ie: ingest-ie-browser
@@ -250,13 +256,7 @@ main:
         value: job
         in:
         - ingest-fr-sirene
-        - ingest-no
-        - ingest-ee
-        - ingest-ua
         - ingest-cz-res
-        - ingest-nl-anbi
-        - ingest-us-fdic
-        - ingest-us-ncua
         steps:
         - trial_run:
             try:
