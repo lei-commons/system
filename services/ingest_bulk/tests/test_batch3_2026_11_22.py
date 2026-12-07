@@ -357,7 +357,8 @@ def test_batch_3_is_registered_on_trial():
     built = {p["id"]: p for p in pipelines()}
     for profile in (CYPRUS, SLOVENIA, NETHERLANDS_ANBI, SCOTLAND_OSCR, CANADA_CRA, US_NPPES):
         assert PROFILES[profile.source] is profile and profile.guard_names
-        promoted = profile in (CANADA_CRA, US_NPPES, CYPRUS, SCOTLAND_OSCR, SLOVENIA)  # 2026-11-25, -26, -28
+        # promoted 2026-11-25, -26, -28; NETHERLANDS_ANBI 2026-12-07: every batch 3 source is in production
+        promoted = profile in (CANADA_CRA, US_NPPES, CYPRUS, SCOTLAND_OSCR, SLOVENIA, NETHERLANDS_ANBI)
         assert built[profile.source]["job"] == profile.job
         assert built[profile.source]["stage"] == ("production" if promoted else "trial")
 
