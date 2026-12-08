@@ -146,7 +146,8 @@ class Gateway:
         conn, resp = self.open(target)
         try:
             start = file.tell()
-            declared = resp.getheader("Content-Length")
+            # the gateway passes the target's declared length in its own header (its body is chunked)
+            declared = resp.getheader("X-LC-Upstream-Length") or resp.getheader("Content-Length")
             encoded = (resp.getheader("Content-Encoding") or "identity").lower() != "identity"
             try:
                 shutil.copyfileobj(resp, file, CHUNK)

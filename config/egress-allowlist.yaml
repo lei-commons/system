@@ -139,6 +139,8 @@ browser_policy:
 upstream_timeouts:
   www2.sunat.gob.pe: 180
   data.pa.gov: 180
+  # Czechia's RES file (cz-csu-res): the server stalls mid-file; three transfers broke off on 2026-12-06/07.
+  opendata.csu.gov.cz: 180
 
 crawler_policy:
   methods: [GET, HEAD]

@@ -360,3 +360,33 @@ def test_the_browser_flag_only_matters_for_approved_browser_hosts(env):
     assert status == 403 and headers["X-LC-Denied"] == "method-not-allowed"  # not a browser host: still registry
     call(port, "https://api.gleif.org/x", headers={"X-LC-Browser": "1", "Cookie": "a=1"})
     assert "cookie" not in up.calls[-1]["headers"]
+
+
+def test_a_transfer_that_ends_short_is_cut_not_closed(env):
+    port, up, logs, _, _ = env
+
+    class Short(FakeResponse):
+        def read(self, n=-1):  # the target closes early: fewer bytes than it declared, with no error
+            out, self._body = self._body, b""
+            return out
+
+    up.routes[("api.gleif.org", "/short")] = Short(200, b"x" * 1000, {"Content-Length": "5000"})
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c.request("GET", "/fetch", headers={"X-LC-Target": "https://api.gleif.org/short"})
+    resp = c.getresponse()
+    assert resp.status == 200 and resp.getheader("X-LC-Upstream-Length") == "5000"
+    with pytest.raises(http.client.IncompleteRead):
+        resp.read()
+    c.close()
+    for _ in range(100):
+        if logs and logs[-1]["rule"] == "stream-failed":
+            break
+        time.sleep(0.01)
+    assert logs[-1]["rule"] == "stream-failed"
+
+
+def test_the_declared_length_comes_back_in_our_own_header(env):
+    port, up, _, _, _ = env
+    up.routes[("api.gleif.org", "/len")] = FakeResponse(200, b"abc", {"Content-Length": "3"})
+    status, headers, body = call(port, "https://api.gleif.org/len")
+    assert status == 200 and body == b"abc" and headers.get("X-LC-Upstream-Length") == "3"

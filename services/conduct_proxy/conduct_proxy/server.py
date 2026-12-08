@@ -242,13 +242,26 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_header("Content-Length", length)
                 self.end_headers()
             else:
+                # The target's declared length goes back in a header of our own (Content-Length can't: the body
+                # is chunked), so the caller can check it; a transfer that ends short is cut, never closed
+                # cleanly, so the caller sees a broken download and retries (cz-csu-res, 2026-12-06/07: files
+                # cut at 17.5 and 76 MiB arrived as if complete).
+                declared = resp.getheader("content-length")
+                encoded = (resp.getheader("content-encoding") or "identity").lower() != "identity"
+                expected = int(declared) if declared and declared.isdigit() and not encoded else None
+                if expected is not None:
+                    self.send_header("X-LC-Upstream-Length", str(expected))
                 self.send_header("Transfer-Encoding", "chunked")
                 self.end_headers()
+                relayed = 0
                 while True:
                     chunk = resp.read(CHUNK)
                     if not chunk:
                         break
+                    relayed += len(chunk)
                     self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
+                if expected is not None and relayed != expected:
+                    raise http.client.IncompleteRead(b"", expected - relayed)
                 self.wfile.write(b"0\r\n\r\n")
             self._record(d, resp.status, "allowed")
         except (OSError, http.client.HTTPException):

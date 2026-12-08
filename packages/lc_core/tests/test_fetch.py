@@ -140,3 +140,14 @@ def test_the_gateways_own_pacing_is_retried_but_other_denials_are_not(gw):
     with pytest.raises(Denied):
         gw.get_json("https://a.test/no")
     assert waits == []
+
+
+def test_a_download_shorter_than_the_targets_declared_length_is_incomplete(gw):
+    from lc_core.fetch import IncompleteDownload
+
+    # the gateway's own header carries the target's length (its body is chunked, so Content-Length can't)
+    FakeGateway.routes["https://opendata.example/res.csv"] = (200, {"X-LC-Upstream-Length": "5000"}, b"x" * 1000)
+    with pytest.raises(IncompleteDownload, match="1000 of 5000 bytes"):
+        gw.download("https://opendata.example/res.csv", io.BytesIO())
+    FakeGateway.routes["https://opendata.example/ok.csv"] = (200, {"X-LC-Upstream-Length": "3"}, b"abc")
+    assert gw.download("https://opendata.example/ok.csv", io.BytesIO()) == 3

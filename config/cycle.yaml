@@ -34,7 +34,8 @@ timeouts_minutes:
   build-snapshot: 240
   # A full reload copies the whole directory into a new database before the switch: 78 min at 42M records
   # (2026-11-20); 2026-11-26's, at 50.5M after four sources' first production runs, passed 100 min.
-  load-db: 240
+  # 2026-12-08's full reload at 70.1M records took 171 min; SIRENE adds 13M (about 3.5 h): 360 min from 2026-12-08.
+  load-db: 360
   # The web-asserted facts pilot: its job's own limit (the cycle starts it and doesn't wait). It stops taking
   # records after run.minutes (config/web_claims.yaml, 330) and saves its progress.
   web-claims: 360

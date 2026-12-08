@@ -218,7 +218,7 @@ main:
         args:
           name: ${"projects/" + project + "/locations/" + region + "/jobs/" + "load-db"}
           connector_params:
-            timeout: 14400
+            timeout: 21600
       except:
         as: e
         steps:
