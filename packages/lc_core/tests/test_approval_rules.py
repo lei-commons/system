@@ -57,6 +57,32 @@ REAL_REGISTRY = (ROOT / REGISTRY).read_text(encoding="utf-8")
 REAL_CYCLE = (ROOT / CYCLE).read_text(encoding="utf-8")
 
 
+def _render_cycle(registry_text):
+    """The cycle the repo's renderer makes from this registry (scripts/render_cycle.py, as committed)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("render_cycle", ROOT / "scripts" / "render_cycle.py")
+    render_cycle = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(render_cycle)
+    return render_cycle.text(yaml.safe_load(registry_text), yaml.safe_load(render_cycle.CONFIG.read_text()))
+
+
+def _with_a_trial():
+    """(registry, cycle) with a source on trial: the real ones if a source is on trial now; otherwise the real
+    registry with its last production source put back on trial, and the cycle rendered from it (every trial may
+    have been promoted, 2026-12-12)."""
+    data = yaml.safe_load(REAL_REGISTRY)
+    if any((s.get("pipeline") or {}).get("stage") == "trial" for s in data["sources"]):
+        return REAL_REGISTRY, REAL_CYCLE
+    last = [s for s in data["sources"] if (s.get("pipeline") or {}).get("stage") == "production"][-1]
+    last["pipeline"]["stage"] = "trial"
+    registry = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+    return registry, _render_cycle(registry)
+
+
+REAL_REGISTRY, REAL_CYCLE = _with_a_trial()
+
+
 def _a_trial(registry_text):
     data = yaml.safe_load(registry_text)
     return next(s for s in data["sources"] if (s.get("pipeline") or {}).get("stage") == "trial")

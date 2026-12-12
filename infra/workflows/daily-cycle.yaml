@@ -21,6 +21,7 @@ main:
         - ingest-br
         - ingest-in-mca
         - ingest-sg
+        - ingest-fr-sirene
         - ingest-no
         - ingest-fi
         - ingest-ie
@@ -40,6 +41,7 @@ main:
         - ingest-cy
         - ingest-gb-ccew
         - ingest-si
+        - ingest-cz-res
         - ingest-tw-tax
         - ingest-ca-cra
         - ingest-nl-anbi
@@ -251,31 +253,6 @@ main:
       switch:
       - condition: ${recovery}
         next: wrap_up
-  - trials:
-      for:
-        value: job
-        in:
-        - ingest-fr-sirene
-        - ingest-cz-res
-        steps:
-        - trial_run:
-            try:
-              call: googleapis.run.v2.projects.locations.jobs.run
-              args:
-                name: ${"projects/" + project + "/locations/" + region + "/jobs/" + job}
-                connector_params:
-                  timeout: 7200
-            except:
-              as: e
-              steps:
-              - trial_log_failure:
-                  call: sys.log
-                  args:
-                    severity: WARNING
-                    json:
-                      event: trial-failed
-                      job: ${job}
-                      error: ${e}
   - web_claims:
       try:
         call: googleapis.run.v2.projects.locations.jobs.run
