@@ -122,9 +122,12 @@ def test_the_private_repositories_call_system_mains_gate():
 
 
 def test_a_promotion_of_trial_sources_passes_without_the_owner():
-    registry = (ROOT / "config" / "sources.yaml").read_text(encoding="utf-8")
-    data = yaml.safe_load(registry)
-    trial = next(s for s in data["sources"] if (s.get("pipeline") or {}).get("stage") == "trial")
+    data = yaml.safe_load((ROOT / "config" / "sources.yaml").read_text(encoding="utf-8"))
+    piped = [s for s in data["sources"] if s.get("pipeline")]
+    # A source on trial: the registry's own, or (every trial promoted, 2026-12-12) its last source put back on trial.
+    trial = next((s for s in piped if s["pipeline"].get("stage") == "trial"), piped[-1])
+    trial["pipeline"]["stage"] = "trial"
+    registry = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
     trial["pipeline"]["stage"] = "production"
     promoted = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
     contents = {("config/sources.yaml", "base999"): registry, ("config/sources.yaml", SHA): promoted}
