@@ -21,6 +21,7 @@ main:
         - ingest-br
         - ingest-in-mca
         - ingest-sg
+        - ingest-fr-sirene
         - ingest-no
         - ingest-fi
         - ingest-ie
@@ -255,7 +256,6 @@ main:
       for:
         value: job
         in:
-        - ingest-fr-sirene
         - ingest-cz-res
         steps:
         - trial_run:

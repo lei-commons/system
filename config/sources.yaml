@@ -404,7 +404,7 @@ sources:
       verified: false
     # Built 2026-12-05 on trial: lc_ingest.bulk_sirene FRANCE_SIRENE, the monthly legal-units stock in Parquet
     # (static.data.gouv.fr), only the named columns read; GLEIF code RA000189. No address yet (establishments stock).
-    pipeline: {stage: trial, job: ingest-fr-sirene, image: ingest-bulk, store: fr-sirene, records_as: fr-insee-sirene,
+    pipeline: {stage: production, job: ingest-fr-sirene, image: ingest-bulk, store: fr-sirene, records_as: fr-insee-sirene,
                label: SIRENE (INSEE), refresh: monthly,
                dataset: "Base Sirene des entreprises et de leurs établissements (SIREN, SIRET), legal units",
                attribution: "Source: INSEE, base Sirene des entreprises et de leurs établissements (monthly stock of legal units), Licence Ouverte 2.0."}
