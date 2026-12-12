@@ -1408,7 +1408,7 @@ sources:
         read.
       verified: false
     # Built 2026-12-05 on trial: lc_ingest.bulk_batch6 CZECHIA_RES, the twice-monthly res_data.csv read once a week.
-    pipeline: {stage: trial, job: ingest-cz-res, image: ingest-bulk, store: cz-res, records_as: cz-csu-res,
+    pipeline: {stage: production, job: ingest-cz-res, image: ingest-bulk, store: cz-res, records_as: cz-csu-res,
                label: Czech Statistical Office (RES), refresh: weekly,
                dataset: "Registr ekonomických subjektů, otevřená data (ČSÚ)",
                attribution: "Source: Czech Statistical Office (ČSÚ), Registr ekonomických subjektů, CC BY 4.0; modified by lei-commons."}
