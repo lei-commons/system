@@ -594,8 +594,15 @@ sources:
         and Connecticut job) is CC BY 4.0: legal name, type, effective date and principal office for active
         entities. Its registered agent name and address columns would never be requested. Sole proprietorships
         and partnerships generally don't register. About 335,000 entities (third-party figure, unverified).
-        Its host, data.iowa.gov, is not yet on the egress allow-list.
+        Its host, data.iowa.gov, is not yet on the egress allow-list. The portal asks scripted clients to sign in,
+        so the owner downloads the CSV by hand (since 2026-12-15; data-downloads' tools/clean_ia.py: 354,272
+        entities, the registered agent and coordinates never kept, general partnerships left out).
       verified: false
+    # Built 2026-12-16 on trial: lc_ingest.bulk_batch7 IOWA, the owner-supplied bundle in intake/us-ia-sos/.
+    pipeline: {stage: trial, job: ingest-us-ia, image: ingest-bulk, store: us-ia-sos, records_as: us-ia-sos,
+               label: Iowa Secretary of State, refresh: when the owner adds a download,
+               dataset: "Active Iowa Business Entities (data.iowa.gov)",
+               attribution: "Source: Iowa Secretary of State, Active Iowa Business Entities (data.iowa.gov), CC BY 4.0; modified by lei-commons."}
 
   - id: lv-ur
     name: Latvia Register of Enterprises (open data)
@@ -1165,9 +1172,11 @@ sources:
     method: api
     licence: "Open Government Licence - British Columbia"
     cadence: daily
-    status: active
+    status: disabled
     url: https://orgbook.gov.bc.ca/
     terms_url: https://www2.gov.bc.ca/gov/content/data/policy-standards/data-policies/open-data/api-terms-of-use-for-ogl-information
+    # Unavailable (owner, 2026-12-16): OrgBook BC is a search API under an "Access Only" licence with no bulk
+    # export, and BC Registries publishes no open file of registered companies.
     assessment:
       risk: medium
       commercial: "allowed"
@@ -1222,6 +1231,35 @@ sources:
         bulk dump, so it is paged.
       verified: false
 
+
+  - id: ch-bl-zefix
+    name: "Basel-Landschaft (Switzerland): commercial register legal units (Zefix extract)"
+    country: CH
+    access: open
+    method: bulk
+    licence: "opendata.swiss terms_by (free use, commercial use allowed, the source must be named)"
+    cadence: daily
+    status: active
+    url: https://opendata.swiss/de/dataset/firmen-nach-zweck-rechtsform-und-standort
+    terms_url: https://opendata.swiss/en/terms-of-use
+    assessment:
+      risk: low
+      commercial: allowed
+      attribution: "required (name the source: the Federal Commercial Registry Office, Zefix, via the Canton of Basel-Landschaft)"
+      summary: >-
+        The Canton of Basel-Landschaft's open-data office publishes a daily extract of the legal units entered in
+        the commercial register with their seat in the canton (data.bl.ch dataset 12480, publisher the Federal
+        Commercial Registry Office, taken from the Zefix PublicREST API): UID, name, legal form, status (active or
+        in liquidation), seat address, purpose. 21,009 rows on 2026-12-16; sole proprietorships, partnerships and
+        heads of family communities (5,912) are left out as possibly people, leaving 15,097. One canton of 26: the
+        whole country needs Zefix itself (ch-zefix). The owner downloads the CSV by hand (opendata.swiss refuses
+        scripted reads; data-downloads' tools/clean_chbl.py).
+      verified: false
+    # Built 2026-12-16 on trial: lc_ingest.bulk_batch7 BASEL_LANDSCHAFT, the owner-supplied bundle in intake/ch-bl-zefix/.
+    pipeline: {stage: trial, job: ingest-ch-bl, image: ingest-bulk, store: ch-bl-zefix, records_as: ch-bl-zefix,
+               label: Zefix (Basel-Landschaft), refresh: when the owner adds a download,
+               dataset: "Firmen nach Zweck, Rechtsform und Standort (data.bl.ch 12480)",
+               attribution: "Source: Federal Commercial Registry Office (Zefix), via the Canton of Basel-Landschaft (data.bl.ch); modified by lei-commons."}
   - id: ec-sri-ruc
     name: "Ecuador SRI catastro RUC (open data)"
     country: "EC"
