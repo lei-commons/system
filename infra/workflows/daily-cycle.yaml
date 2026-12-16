@@ -253,6 +253,31 @@ main:
       switch:
       - condition: ${recovery}
         next: wrap_up
+  - trials:
+      for:
+        value: job
+        in:
+        - ingest-us-ia
+        - ingest-ch-bl
+        steps:
+        - trial_run:
+            try:
+              call: googleapis.run.v2.projects.locations.jobs.run
+              args:
+                name: ${"projects/" + project + "/locations/" + region + "/jobs/" + job}
+                connector_params:
+                  timeout: 7200
+            except:
+              as: e
+              steps:
+              - trial_log_failure:
+                  call: sys.log
+                  args:
+                    severity: WARNING
+                    json:
+                      event: trial-failed
+                      job: ${job}
+                      error: ${e}
   - web_claims:
       try:
         call: googleapis.run.v2.projects.locations.jobs.run

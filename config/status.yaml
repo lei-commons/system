@@ -94,6 +94,12 @@ sources:
     active: [Registrisse kantud]
     in-liquidation: [Likvideerimisel, Pankrotis]
 
+  us-ia-sos:
+    active: [Active]   # the dataset lists active entities only
+
+  ch-bl-zefix:
+    active: [ACTIVE, BEING_CANCELLED]   # in liquidation: still on the register (GLEIF's convention)
+
   lv-ur:
     active: [Registered]
     dissolved: [Removed from the register]   # removed, or reorganised away
