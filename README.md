@@ -29,4 +29,6 @@ Milestone M1 (foundations) in progress.
 
 ## Licence
 
-Code: Apache-2.0. Data licence: parked (decision 23); intent is share-alike with attribution.
+Code: MIT (`LICENSE`), copyright Networks For Humanity International. The vendored DeDi schemas keep their own
+Apache-2.0 licence. Data: every source's records carry that source's own licence, passed through as-is; lei-commons's
+own part (directory IDs, links, preferred-value pointers, flags) is CC BY 4.0 (constitution Article 8).

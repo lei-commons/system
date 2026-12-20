@@ -7,7 +7,7 @@ name = "lc-publish"
 version = "0.1.0"
 description = "Builds the daily lei-commons snapshot"
 requires-python = ">=3.11"
-license = {text = "Apache-2.0"}
+license = {text = "MIT"}
 dependencies = ["pyarrow>=15"]  # also needs lc-core[gcp] and lc-dedi (DeDi publication)
 
 [project.optional-dependencies]

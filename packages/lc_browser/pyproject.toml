@@ -7,7 +7,7 @@ name = "lc-browser"
 version = "0.1.0"
 description = "Downloads from official sources whose public data is offered only through a web page or form, with a real browser whose every request goes through the conduct gateway"
 requires-python = ">=3.11"
-license = {text = "Apache-2.0"}
+license = {text = "MIT"}
 dependencies = ["cryptography>=42"]  # also needs lc-core; the runner needs playwright (installed in the image)
 
 [project.optional-dependencies]
