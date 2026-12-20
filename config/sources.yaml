@@ -914,9 +914,12 @@ sources:
     method: api
     licence: "DATA.GOV.HK terms and conditions"
     cadence: daily
-    status: active
+    status: disabled
     url: https://data.gov.hk/en-data/dataset/hk-cr-crdata-list-addr
     terms_url: https://data.gov.hk/en/terms-and-conditions
+    # Unavailable (owner, 2026-12-20): the owner searched DATA.GOV.HK for the Companies Registry, "list of local
+    # companies", "companies" and "directory" and found no dataset or CSV of companies.
+    # Re-enable if the Registry publishes a bulk list.
     assessment:
       risk: medium
       commercial: "allowed"
