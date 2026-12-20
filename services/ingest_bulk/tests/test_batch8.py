@@ -114,3 +114,60 @@ def test_israel_records():
     assert pbc["legalForm"] == 'חברה לתועלת הציבור (חל"צ)' and pbc["legalStatus"] == "פעילה"
     assert category("il-ica-npo", amuta["legalStatus"]) == "active"
     assert category("il-ica-npo", gone["legalStatus"]) == "struck-off"
+
+
+ICA_HEAD = "number,name_he,name_en,type,status,incorporated,street,house_number,postcode,town,country\n"
+ICA = {
+    "ilica/manifest.csv": "path,rows,original_file,original_sha256\n",
+    "ilica/register/2026-12-20/entities-01.csv": ICA_HEAD
+    + "510006513,ישיבת דוגמה בע~מ (חל~צ),,ישראלית חברה פרטית,מחוסלת מרצון,2013-06-03,הרצל,10,6100001,תל אביב,ישראל\n"
+    + "512345678,דוגמה בע~מ,EXAMPLE LTD,ישראלית חברה ציבורית,פעילה,1990-03-04,,,,חיפה,ישראל\n"
+    + "560000001,חברת חוץ,FOREIGN CO INC,חוץ חברה פרטית,נגרעה מהמרשם,2001-01-01,,,,,ארצות הברית\n"
+    + "512000000,סוג אחר,,אגודה,פעילה,,,,,,\n",
+}
+
+
+def test_israel_companies_records():
+    from lc_ingest.bulk_batch8 import ISRAEL_COMPANIES
+
+    assert PROFILES["il-ica"] is ISRAEL_COMPANIES and ISRAEL_COMPANIES.file_url == ""
+    kept, why = mapped(ISRAEL_COMPANIES, ICA)
+    assert [r["registrationNumber"] for r in kept] == ["510006513", "512345678", "560000001"]
+    assert why == ["corporation type not reviewed: אגודה"]
+    pbc, public, foreign = kept
+    # The same corporation number as il-ica-npo's record of it: the same directory ID, so one entity.
+    assert pbc["directoryId"] == mint("IL", "IL-ICA", "510006513")
+    assert pbc["legalAddress"] == {"addressLines": ["הרצל 10"], "city": "תל אביב", "postalCode": "6100001",
+                                   "country": "IL"}
+    assert public["otherNames"] == ["EXAMPLE LTD"] and public["legalJurisdiction"] == "IL"
+    assert public["incorporationDate"] == "1990-03-04" and pbc["incorporationDate"] == "2013-06-03"
+    # A foreign company: no Israeli jurisdiction, and its date is its registration in Israel.
+    assert "legalJurisdiction" not in foreign and "incorporationDate" not in foreign
+    assert "legalAddress" not in foreign
+    assert {r["legalStatus"]: category("il-ica", r["legalStatus"]) for r in kept} == {
+        "מחוסלת מרצון": "dissolved", "פעילה": "active", "נגרעה מהמרשם": "inactive"}
+
+
+def test_israel_companies_and_non_profits_merge_with_the_companies_register_first():
+    """A public-benefit company is in both il-ica and il-ica-npo under one corporation number. The registry lists
+    il-ica first, so the merged entity keeps the Registrar of Companies' status, type and address, and il-ica-npo
+    only fills gaps: never two records for one company, never the older list's status."""
+    from lc_core.sources import pipelines
+    from lc_ingest.bulk_batch8 import ISRAEL_COMPANIES
+    from lc_publish.snapshot import merge
+
+    order = [p["records_as"] for p in pipelines() if p["id"] in ("il-ica", "il-ica-npo")]
+    assert order == ["il-ica", "il-ica-npo"]
+    (company, *_), _ = mapped(ISRAEL_COMPANIES, ICA)
+    (_, npo, _), _ = mapped(ISRAEL_NPO, IL)
+    assert company["directoryId"] == npo["directoryId"]
+    company.pop("otherNames", None)
+    npo["otherNames"] = ["Example Yeshiva"]
+    merged = merge({"il-ica": {company["directoryId"]: company}, "il-ica-npo": {npo["directoryId"]: npo}},
+                   order=order)
+    assert list(merged) == [company["directoryId"]]
+    one = merged[company["directoryId"]]
+    assert one["sources"] == ["il-ica", "il-ica-npo"]
+    assert one["legalStatus"] == "מחוסלת מרצון" and one["statusCategory"] == "dissolved"
+    assert one["legalForm"] == "ישראלית חברה פרטית" and one["legalAddress"]["city"] == "תל אביב"
+    assert one["otherNames"] == ["Example Yeshiva"]  # a gap the non-profits list fills

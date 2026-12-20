@@ -1543,20 +1543,48 @@ sources:
     country: "IL"
     access: open
     method: bulk
-    licence: "unverified (data.gov.il open licence)"
+    licence: "unverified (data.gov.il terms of use)"
     cadence: daily
     status: active
-    url: https://www.justice.gov.il/En/Units/IsraeliCorporations/CompaniesRegistrar/OnlineServices/Pages/DataBaseRegisteredCompaniesVoluntarilyLiquidatedCompanies.aspx
-    terms_url: https://www.justice.gov.il/En/Units/IsraeliCorporations/CompaniesRegistrar/OnlineServices/Pages/DataBaseRegisteredCompaniesVoluntarilyLiquidatedCompanies.aspx
+    url: https://data.gov.il/he/datasets/ministry_of_justice/ica_companies
+    terms_url: https://data.gov.il/he/datasets/ministry_of_justice/ica_companies
+    licence_record:  # licence pass-through §3.1; the dataset's own licence not yet read: provider terms, to confirm
+      id: "Provider-Terms"
+      name: null
+      url: null
+      version: null
+      stated: false
+      label: "Licence terms as per the data source provider"
+      basis: "The Israeli Corporations Authority's database of companies (Registrar of Companies), published for reuse on the government open data portal data.gov.il and downloaded by the owner (owner-supplied source)."
+      class: "provider-terms"
+      permissions: {commercial: false, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Israeli Corporations Authority, database of companies (data.gov.il); modified by lei-commons."
+      notice_text: null
+      terms_url: "https://data.gov.il/he/datasets/ministry_of_justice/ica_companies"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: medium
       commercial: "unclear"
-      attribution: "unverified"
+      attribution: "required (the Corporations Authority)"
       summary: >-
-        Daily file of registered companies: number, Hebrew and English names, status, dates, address, type. About
-        0.7-1.07M (estimate). Pages were not readable by the scan; the licence must be confirmed. Non-profits
-        (amutot) are a separate dataset.
+        The Registrar of Companies' database: company number, Hebrew and English names, type, status,
+        incorporation date and registered address. data.gov.il refuses scripted downloads, so the owner downloads
+        the CSV by hand (since 2026-12-20; data-downloads' tools/clean_il_ica.py: 735,344 companies; the c/o name,
+        PO box, objectives, violator flag and sub-status never read). The licence must be confirmed. Non-profits
+        (amutot) and the list of public-benefit companies are il-ica-npo.
       verified: false
+    # Built 2026-12-20 on trial: lc_ingest.bulk_batch8 ISRAEL_COMPANIES, the owner-supplied bundle in intake/il-ica/.
+    # Minted under IL-ICA, as il-ica-npo is: a public-benefit company is a company, in both files under the same
+    # corporation number (1,992 of il-ica-npo's 2,013, 2026-12-20), so each is one entity, not two. This entry stays
+    # before il-ica-npo: in the snapshot merge the earlier source keeps every field it gives, so the Registrar of
+    # Companies' own record (status, type, address) wins and il-ica-npo only fills gaps (lc_publish.snapshot.merge;
+    # services/ingest_bulk/tests/test_batch8.py checks the order).
+    pipeline: {stage: trial, job: ingest-il-ica, image: ingest-bulk, store: il-ica, records_as: il-ica,
+               label: Israel companies (Corporations Authority), refresh: when the owner adds a download,
+               dataset: "Database of companies (data.gov.il ministry_of_justice/ica_companies)",
+               attribution: "Source: Israeli Corporations Authority, database of companies (data.gov.il); modified by lei-commons."}
 
   - id: il-ica-npo
     name: "Israel Corporations Authority: amutot (non-profit associations) and public-benefit companies (data.gov.il)"
@@ -1597,7 +1625,7 @@ sources:
         confirmed. The companies database (il-ica) is a separate source.
       verified: false
     # Built 2026-12-20 on trial: lc_ingest.bulk_batch8 ISRAEL_NPO, the owner-supplied bundle in intake/il-ica-npo/.
-    # Minted under IL-ICA (the Corporations Authority's corporation numbers), as il-ica would be.
+    # Minted under IL-ICA (the Corporations Authority's corporation numbers), as il-ica is (see il-ica).
     pipeline: {stage: trial, job: ingest-il-npo, image: ingest-bulk, store: il-ica-npo, records_as: il-ica-npo,
                label: Israel non-profits (Corporations Authority), refresh: when the owner adds a download,
                dataset: "Registers of amutot and public-benefit companies (data.gov.il)",

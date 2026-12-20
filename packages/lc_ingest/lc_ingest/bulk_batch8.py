@@ -11,7 +11,12 @@ column never written), and read here from the bundle the copy workflow puts in i
   SE-BOLAGSVERKET.
 - Israel (the Corporations Authority's registers of amutot and public-benefit companies, data.gov.il): corporation
   number, Hebrew and English names, registration date, status and the organisation's address. Minted under IL-ICA,
-  the Authority's corporation numbers, as the companies database (il-ica) would be.
+  the Authority's corporation numbers, as the companies database (il-ica) is.
+- Israel (the Corporations Authority's database of companies, data.gov.il ica_companies, added 2026-12-20): company
+  number, names, type, status, incorporation date and registered address. Minted under IL-ICA too: a public-benefit
+  company is in both files under one corporation number, so it is one entity. il-ica comes first in the registry,
+  so in the snapshot merge the Registrar of Companies' record keeps every field and il-ica-npo only fills gaps. A
+  foreign company's date is its registration in Israel, not its incorporation.
 """
 
 from __future__ import annotations
@@ -142,4 +147,51 @@ ISRAEL_NPO = Profile(
     file_url="", guard_names=True, ra="IL-ICA", read=snapshot_read("il"), mapper=il_record,
     locate=locate_for("il-ica-npo"), fetch=fetch_for(), tidy=tidy)
 
-BATCH8 = (SWEDEN, ISRAEL_NPO)
+
+
+# ---- Israel: the Corporations Authority's database of companies (owner-supplied) ----
+
+IL_COMPANY_FORMS = {"ישראלית חברה פרטית", "ישראלית חברה ציבורית", "ישראלית חברה אגח", "חוץ חברה פרטית",
+                    "חוץ חברה ציבורית"}  # reviewed: Israeli private, public and bond-only; foreign private and public
+IL_FOREIGN = "חוץ"
+IL_COUNTRIES = {"ישראל": "IL", "ארצות הברית": "US", "אוסטריה": "AT", "גרמניה": "DE", "הולנד": "NL", "גיברלטר": "GI",
+                "איטליה": "IT", "הממלכה המאוחדת-אנגליה": "GB", "שוויץ": "CH", "ספרד": "ES", "ברמודה": "BM",
+                "פנמה": "PA", "קנדה": "CA", "איי הבתולה הבריטיים": "VG"}
+
+
+def il_company_record(row: dict) -> dict:
+    kind = _clean(row.get("type"))
+    if kind not in IL_COMPANY_FORMS:
+        raise Skip(f"corporation type not reviewed: {kind or 'none'}")
+    number = _clean(row.get("number"))
+    hebrew, english = _clean(row.get("name_he")), _clean(row.get("name_en"))
+    if not IL_NUMBER.fullmatch(number) or not (hebrew or english):
+        raise Skip("no company number or name")
+    name = hebrew or english
+    foreign = kind.startswith(IL_FOREIGN)
+    street = " ".join(x for x in (_clean(row.get("street")), _clean(row.get("house_number"))) if x)
+    town = _clean(row.get("town"))
+    country = IL_COUNTRIES.get(_clean(row.get("country")), "")  # a country not listed is left out, never guessed
+    return {
+        "directoryId": mint("IL", "IL-ICA", number),
+        "legalName": name,
+        "otherNames": [english] if english and english != name else [],
+        "legalForm": kind,
+        "legalJurisdiction": None if foreign else "IL",
+        "registrationAuthority": "IL-ICA",
+        "registrationNumber": number,
+        "legalStatus": _clean(row.get("status")) or None,
+        # A foreign company's date is its registration in Israel, not its incorporation.
+        "incorporationDate": None if foreign else _date(row.get("incorporated")),
+        "legalAddress": _address(addressLines=[street] if street else [], city=town,
+                                 postalCode=_clean(row.get("postcode")), country=country) if street or town else None,
+        "recordMode": "mirror",
+    }
+
+
+ISRAEL_COMPANIES = Profile(
+    source="il-ica", job="ingest-il-ica", store="il-ica", filename="il-ica", extension=".tar.gz", file_url="",
+    guard_names=True, ra="IL-ICA", read=snapshot_read("ilica"), mapper=il_company_record,
+    locate=locate_for("il-ica"), fetch=fetch_for(), tidy=tidy)
+
+BATCH8 = (SWEDEN, ISRAEL_NPO, ISRAEL_COMPANIES)

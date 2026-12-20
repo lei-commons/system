@@ -259,6 +259,7 @@ main:
         in:
         - ingest-us-ia
         - ingest-se
+        - ingest-il-ica
         - ingest-il-npo
         - ingest-ch-bl
         steps:
