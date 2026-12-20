@@ -148,26 +148,10 @@ def test_israel_companies_records():
         "מחוסלת מרצון": "dissolved", "פעילה": "active", "נגרעה מהמרשם": "inactive"}
 
 
-def test_israel_companies_and_non_profits_merge_with_the_companies_register_first():
-    """A public-benefit company is in both il-ica and il-ica-npo under one corporation number. The registry lists
-    il-ica first, so the merged entity keeps the Registrar of Companies' status, type and address, and il-ica-npo
-    only fills gaps: never two records for one company, never the older list's status."""
+def test_israel_companies_come_before_the_non_profits_list_in_the_registry():
+    """A public-benefit company is in both il-ica and il-ica-npo under one corporation number (one directory ID).
+    In the snapshot merge the earlier source keeps every field, so il-ica (the Registrar of Companies' own record)
+    must come first. The merge itself: packages/lc_publish/tests/test_israel_overlap.py."""
     from lc_core.sources import pipelines
-    from lc_ingest.bulk_batch8 import ISRAEL_COMPANIES
-    from lc_publish.snapshot import merge
 
-    order = [p["records_as"] for p in pipelines() if p["id"] in ("il-ica", "il-ica-npo")]
-    assert order == ["il-ica", "il-ica-npo"]
-    (company, *_), _ = mapped(ISRAEL_COMPANIES, ICA)
-    (_, npo, _), _ = mapped(ISRAEL_NPO, IL)
-    assert company["directoryId"] == npo["directoryId"]
-    company.pop("otherNames", None)
-    npo["otherNames"] = ["Example Yeshiva"]
-    merged = merge({"il-ica": {company["directoryId"]: company}, "il-ica-npo": {npo["directoryId"]: npo}},
-                   order=order)
-    assert list(merged) == [company["directoryId"]]
-    one = merged[company["directoryId"]]
-    assert one["sources"] == ["il-ica", "il-ica-npo"]
-    assert one["legalStatus"] == "מחוסלת מרצון" and one["statusCategory"] == "dissolved"
-    assert one["legalForm"] == "ישראלית חברה פרטית" and one["legalAddress"]["city"] == "תל אביב"
-    assert one["otherNames"] == ["Example Yeshiva"]  # a gap the non-profits list fills
+    assert [p["records_as"] for p in pipelines() if p["id"] in ("il-ica", "il-ica-npo")] == ["il-ica", "il-ica-npo"]
