@@ -1422,17 +1422,43 @@ sources:
     licence: "unverified (CC-BY-4.0 expected under EU high-value datasets)"
     cadence: weekly
     status: active
-    url: https://bolagsverket.se
-    terms_url: https://bolagsverket.se
+    url: https://bolagsverket.se/apierochoppnadata/hamtaforetagsinformation/nedladdningsbarafiler.2517.html
+    terms_url: https://bolagsverket.se/apierochoppnadata/hamtaforetagsinformation/vardefulladatamangder.5294.html
+    licence_record:  # licence pass-through §3.1; CC BY 4.0 as the EU high-value datasets rules require, to confirm
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: Bolagsverket (Swedish Companies Registration Office), bulk file of basic company data (high-value dataset); modified by lei-commons."
+      notice_text: null
+      terms_url: "https://bolagsverket.se/apierochoppnadata/hamtaforetagsinformation/vardefulladatamangder.5294.html"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: medium
-      commercial: "unclear"
-      attribution: "unverified"
+      commercial: "allowed (EU high-value dataset; to confirm)"
+      attribution: "required (Bolagsverket)"
       summary: >-
         Sweden's free company bulk file under the EU high-value datasets rules (the API needs a registered client
-        and is not used): about 1.2M companies and associations (estimate), without board members. Bolagsverket's
-        page was behind a captcha; the licence should be confirmed in writing.
+        and is not used): free of charge, no agreement, weekly. Its download page sits behind a captcha, so the
+        owner downloads the file by hand (since 2026-12-20; data-downloads' tools/clean_se.py: 1,573,292
+        organisations; sole traders, whose identifier is a personal identity number, and trading and limited
+        partnerships left out; the business description and c/o lines never kept). The licence should be
+        confirmed in writing.
       verified: false
+    # Built 2026-12-20 on trial: lc_ingest.bulk_batch8 SWEDEN, the owner-supplied bundle in intake/se-bolagsverket/.
+    # No GLEIF registration-authority code yet (none confirmed from the repository), so IDs are minted under
+    # SE-BOLAGSVERKET; add the code before promotion if confirmed.
+    pipeline: {stage: trial, job: ingest-se, image: ingest-bulk, store: se-bolagsverket, records_as: se-bolagsverket,
+               label: Bolagsverket (Sweden), refresh: when the owner adds a download,
+               dataset: "Bolagsverket bulk file (bolagsverket_bulkfil)",
+               attribution: "Source: Bolagsverket (Swedish Companies Registration Office), bulk file of basic company data; modified by lei-commons."}
 
   - id: th-dbd
     name: "Thailand Department of Business Development juristic person open data"
@@ -1531,6 +1557,51 @@ sources:
         0.7-1.07M (estimate). Pages were not readable by the scan; the licence must be confirmed. Non-profits
         (amutot) are a separate dataset.
       verified: false
+
+  - id: il-ica-npo
+    name: "Israel Corporations Authority: amutot (non-profit associations) and public-benefit companies (data.gov.il)"
+    country: "IL"
+    access: open
+    method: bulk
+    licence: "unverified (data.gov.il terms of use)"
+    cadence: monthly
+    status: active
+    url: https://data.gov.il
+    terms_url: https://data.gov.il
+    licence_record:  # licence pass-through §3.1; the dataset's own licence not yet read: provider terms, to confirm
+      id: "Provider-Terms"
+      name: null
+      url: null
+      version: null
+      stated: false
+      label: "Licence terms as per the data source provider"
+      basis: "Public registers of the Israeli Corporations Authority (Registrar of Amutot; Registrar of Companies, public-benefit companies), published for reuse on the government open data portal data.gov.il and downloaded by the owner (owner-supplied source)."
+      class: "provider-terms"
+      permissions: {commercial: false, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Israeli Corporations Authority, registers of amutot and public-benefit companies (data.gov.il); modified by lei-commons."
+      notice_text: null
+      terms_url: "https://data.gov.il"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
+    assessment:
+      risk: medium
+      commercial: "unclear"
+      attribution: "required (the Corporations Authority)"
+      summary: >-
+        The registers of amutot (non-profit associations) and of public-benefit companies (חל"צ): corporation
+        number, Hebrew and English names, registration date, status and the organisation's address. data.gov.il
+        refuses scripted downloads, so the owner downloads both CSVs by hand (since 2026-12-20; data-downloads'
+        tools/clean_il.py: 76,302 organisations, 74,289 amutot and 2,013 public-benefit companies; finances,
+        objectives, members, volunteers, employees and mailing addresses never read). The licence must be
+        confirmed. The companies database (il-ica) is a separate source.
+      verified: false
+    # Built 2026-12-20 on trial: lc_ingest.bulk_batch8 ISRAEL_NPO, the owner-supplied bundle in intake/il-ica-npo/.
+    # Minted under IL-ICA (the Corporations Authority's corporation numbers), as il-ica would be.
+    pipeline: {stage: trial, job: ingest-il-npo, image: ingest-bulk, store: il-ica-npo, records_as: il-ica-npo,
+               label: Israel non-profits (Corporations Authority), refresh: when the owner adds a download,
+               dataset: "Registers of amutot and public-benefit companies (data.gov.il)",
+               attribution: "Source: Israeli Corporations Authority, registers of amutot and public-benefit companies (data.gov.il); modified by lei-commons."}
 
   - id: pl-krs
     name: "Poland National Court Register (KRS) open API"
