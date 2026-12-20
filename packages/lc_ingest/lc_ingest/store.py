@@ -24,7 +24,7 @@ def shard_of(directory_id: str) -> int:
 def encode_records(records: dict) -> bytes:
     """One shard's bytes: one JSON object per line, sorted by directory ID, gzipped."""
     body = "".join(json.dumps(records[k], sort_keys=True) + "\n" for k in sorted(records))
-    return gzip.compress(body.encode("utf-8"))
+    return gzip.compress(body.encode("utf-8"), mtime=0)  # same records, same bytes
 
 
 def decode_records(data: bytes) -> dict:
