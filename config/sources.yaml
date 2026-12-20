@@ -108,6 +108,22 @@ sources:
     status: active
     url: https://www.gleif.org/en/lei-data/gleif-golden-copy
     terms_url: https://www.gleif.org/en/meta/lei-data-terms-of-use
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC0-1.0"
+      name: "Creative Commons Zero 1.0 Universal (public domain dedication)"
+      url: "https://creativecommons.org/publicdomain/zero/1.0/"
+      version: "1.0"
+      stated: true
+      label: null
+      basis: null
+      class: "public-domain"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: false, indicate_changes: false, no_endorsement: false}
+      attribution_text: null
+      notice_text: null
+      terms_url: "https://www.gleif.org/en/meta/lei-data-terms-of-use"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -134,6 +150,22 @@ sources:
     status: active
     url: https://download.companieshouse.gov.uk/en_output.html
     terms_url: https://www.gov.uk/guidance/companies-house-data-products
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "OGL-UK-3.0"
+      name: "Open Government Licence v3.0"
+      url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+      version: "3.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: true}
+      attribution_text: "Contains public sector information licensed under the Open Government Licence v3.0."
+      notice_text: "Contains public sector information licensed under the Open Government Licence v3.0."
+      terms_url: "https://www.gov.uk/guidance/companies-house-data-products"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: medium
       commercial: allowed (widely reused commercially)
@@ -168,6 +200,22 @@ sources:
     status: active
     url: https://data.ny.gov/Economic-Development/Active-Corporations-Beginning-1800/n9v6-gdp6
     terms_url: https://ny.github.io/open-data-handbook/publicuse.html
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "OPEN-NY-Terms"
+      name: "Open NY terms of use (data.ny.gov)"
+      url: "https://ny.github.io/open-data-handbook/publicuse.html"
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "provider-terms"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: New York State Department of State, via data.ny.gov."
+      notice_text: null
+      terms_url: "https://ny.github.io/open-data-handbook/publicuse.html"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -197,6 +245,22 @@ sources:
     status: active
     url: https://data.colorado.gov/Business/Business-Entities-in-Colorado/4ykn-tg5h
     terms_url: https://data.colorado.gov/Business/Business-Entities-in-Colorado/4ykn-tg5h/about_data
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "Public-Domain"
+      name: "Public domain (as the dataset states)"
+      url: null
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "public-domain"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: false, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Colorado Department of State, via data.colorado.gov."
+      notice_text: null
+      terms_url: "https://data.colorado.gov/Business/Business-Entities-in-Colorado/4ykn-tg5h/about_data"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -222,6 +286,22 @@ sources:
     status: active
     url: https://data.pa.gov/Licenses-Certificates/Registered-Businesses-in-PA-Current-by-County-Depa/xvd7-5r2c
     terms_url: https://www.usa.gov/government-works
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "US-Government-Work"
+      name: "Public Domain U.S. Government (as the dataset states)"
+      url: "https://www.usa.gov/government-works"
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "public-domain"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: false, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Pennsylvania Department of State, via data.pa.gov."
+      notice_text: null
+      terms_url: "https://www.usa.gov/government-works"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed (public domain)
@@ -250,6 +330,22 @@ sources:
     status: active
     url: https://data.oregon.gov/Business/Active-Businesses-ALL/tckn-sxa6
     terms_url: https://oregon.public.law/statutes/ors_276A.356
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "Provider-Terms"
+      name: null
+      url: null
+      version: null
+      stated: false
+      label: "Licence terms as per the data source provider"
+      basis: "Published on data.oregon.gov under Oregon's open data standard (ORS 276A.356), which calls for no restrictions on use; no licence is stated for this dataset."
+      class: "provider-terms"
+      permissions: {commercial: false, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Oregon Secretary of State, Corporation Division, via data.oregon.gov."
+      notice_text: null
+      terms_url: "https://oregon.public.law/statutes/ors_276A.356"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: medium
       commercial: likely allowed (Oregon's open data standard calls for no restrictions on use); not stated for this dataset
@@ -278,6 +374,22 @@ sources:
     status: active
     url: https://data.ct.gov/Business/Connecticut-Business-Registry-Business-Master/n7gp-d28j
     terms_url: https://data.ct.gov/Business/Connecticut-Business-Registry-Business-Master/n7gp-d28j/about_data
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "Public-Domain"
+      name: "Public domain (as the dataset states)"
+      url: null
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "public-domain"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: false, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Connecticut Secretary of the State, via data.ct.gov."
+      notice_text: null
+      terms_url: "https://data.ct.gov/Business/Connecticut-Business-Registry-Business-Master/n7gp-d28j/about_data"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -303,6 +415,22 @@ sources:
     status: active
     url: https://www.gov.br/receitafederal/pt-br/assuntos/orientacao-tributaria/cadastros/consultas/dados-publicos-cnpj
     terms_url: https://www.gov.br/receitafederal/pt-br/acesso-a-informacao/lgpd/termo-de-uso
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "Provider-Terms"
+      name: null
+      url: null
+      version: null
+      stated: false
+      label: "Licence terms as per the data source provider"
+      basis: "Published by Receita Federal as open data (dados abertos públicos do CNPJ) under Brazil's open data policy; no licence is stated for this dataset."
+      class: "provider-terms"
+      permissions: {commercial: false, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Receita Federal do Brasil, Cadastro Nacional da Pessoa Jurídica (open data)."
+      notice_text: null
+      terms_url: "https://www.gov.br/receitafederal/pt-br/acesso-a-informacao/lgpd/termo-de-uso"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: medium
       commercial: likely allowed (Brazil's open data policy); not confirmed for this dataset
@@ -331,6 +459,22 @@ sources:
     status: active
     url: https://www.mca.gov.in/content/mca/global/en/data-and-reports/company-llp-info/incorporated-closed-month.html
     terms_url: https://www.mca.gov.in
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "Provider-Terms"
+      name: null
+      url: null
+      version: null
+      stated: false
+      label: "Licence terms as per the data source provider"
+      basis: "Monthly reports of companies and LLPs incorporated and struck off, published for the public on the Ministry's website and downloaded by the owner (owner-supplied source)."
+      class: "provider-terms"
+      permissions: {commercial: false, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Ministry of Corporate Affairs, Government of India: monthly reports of companies and LLPs incorporated and struck off."
+      notice_text: null
+      terms_url: "https://www.mca.gov.in"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: medium
       commercial: "unclear"
@@ -359,6 +503,22 @@ sources:
     status: active
     url: https://data.gov.sg/collections/2/view
     terms_url: https://data.gov.sg/open-data-licence
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "SG-ODL-1.0"
+      name: "Singapore Open Data Licence version 1.0"
+      url: "https://data.gov.sg/open-data-licence"
+      version: "1.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Contains information from ACRA Information on Corporate Entities accessed from data.gov.sg, made available under the Singapore Open Data Licence version 1.0."
+      notice_text: null
+      terms_url: "https://data.gov.sg/open-data-licence"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -391,6 +551,22 @@ sources:
     status: active
     url: https://www.data.gouv.fr/fr/datasets/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret/
     terms_url: https://www.etalab.gouv.fr/licence-ouverte-open-licence/
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "etalab-2.0"
+      name: "Licence Ouverte / Open Licence 2.0 (Etalab)"
+      url: "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"
+      version: "2.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: INSEE, base Sirene des entreprises et de leurs établissements (monthly stock of legal units), Licence Ouverte 2.0."
+      notice_text: null
+      terms_url: "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -419,6 +595,22 @@ sources:
     status: active
     url: https://data.brreg.no/enhetsregisteret/api/dokumentasjon/en/index.html
     terms_url: https://data.norge.no/nlod/en/2.0
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "NLOD-2.0"
+      name: "Norwegian Licence for Open Government Data 2.0"
+      url: "https://data.norge.no/nlod/en/2.0"
+      version: "2.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Contains data under the Norwegian licence for Open Government data (NLOD) distributed by the Brønnøysund Register Centre."
+      notice_text: null
+      terms_url: "https://data.norge.no/nlod/en/2.0"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -445,6 +637,22 @@ sources:
     status: active
     url: https://avoindata.prh.fi/en
     terms_url: https://prh.fi/en/companiesandorganisations/tietopalvelut/prhopendata.html
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: Finnish Patent and Registration Office (PRH), open data, licensed under CC BY 4.0."
+      notice_text: null
+      terms_url: "https://prh.fi/en/companiesandorganisations/tietopalvelut/prhopendata.html"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -468,6 +676,22 @@ sources:
     status: active
     url: https://opendata.cro.ie/dataset/companies
     terms_url: https://opendata.cro.ie/dataset/companies
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Contains Irish Public Sector Data (Companies Registration Office) licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence."
+      notice_text: null
+      terms_url: "https://opendata.cro.ie/dataset/companies"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -497,6 +721,22 @@ sources:
     status: active
     url: https://www.data.gov.au/data/dataset/asic-companies
     terms_url: https://creativecommons.org/licenses/by/3.0/au/
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC-BY-3.0-AU"
+      name: "Creative Commons Attribution 3.0 Australia"
+      url: "https://creativecommons.org/licenses/by/3.0/au/"
+      version: "3.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Contains data from the Australian Securities and Investments Commission (ASIC), licensed under CC BY 3.0 AU."
+      notice_text: null
+      terms_url: "https://creativecommons.org/licenses/by/3.0/au/"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -526,6 +766,22 @@ sources:
     status: active
     url: https://www.houjin-bangou.nta.go.jp/en/
     terms_url: https://www.houjin-bangou.nta.go.jp/en/riyokiyaku/
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "PDL-1.0-JP"
+      name: "Public Data License 1.0 (Japan; compatible with CC BY 4.0)"
+      url: "https://www.houjin-bangou.nta.go.jp/en/riyokiyaku/"
+      version: "1.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: National Tax Agency Corporate Number Publication Site (https://www.houjin-bangou.nta.go.jp/). Edited by lei-commons: text normalised (NFKC) and mapped to an LEI-compatible format; corporations excluded from the NTA's search are left out."
+      notice_text: null
+      terms_url: "https://www.houjin-bangou.nta.go.jp/en/riyokiyaku/"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -558,6 +814,22 @@ sources:
     status: active
     url: https://open.canada.ca/data/en/dataset/0032ce54-c5dd-4b66-99a0-320a7b5e99f2
     terms_url: https://open.canada.ca/en/open-government-licence-canada
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "OGL-Canada-2.0"
+      name: "Open Government Licence - Canada 2.0"
+      url: "https://open.canada.ca/en/open-government-licence-canada"
+      version: "2.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: true}
+      attribution_text: "Contains information licensed under the Open Government Licence – Canada."
+      notice_text: "Contains information licensed under the Open Government Licence - Canada."
+      terms_url: "https://open.canada.ca/en/open-government-licence-canada"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -585,6 +857,22 @@ sources:
     status: active
     url: https://catalog.data.gov/dataset/active-iowa-business-entities
     terms_url: https://creativecommons.org/licenses/by/4.0/
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: Iowa Secretary of State, Active Iowa Business Entities (data.iowa.gov), CC BY 4.0; modified by lei-commons."
+      notice_text: null
+      terms_url: "https://creativecommons.org/licenses/by/4.0/"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -614,6 +902,22 @@ sources:
     status: active
     url: https://data.gov.lv/dati/eng/dataset/uz
     terms_url: https://data.gov.lv/dati/eng/dataset/uz
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC0-1.0"
+      name: "Creative Commons Zero 1.0 Universal (public domain dedication)"
+      url: "https://creativecommons.org/publicdomain/zero/1.0/"
+      version: "1.0"
+      stated: true
+      label: null
+      basis: null
+      class: "public-domain"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: false, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Latvijas Republikas Uzņēmumu reģistrs (Register of Enterprises of the Republic of Latvia), via data.gov.lv."
+      notice_text: null
+      terms_url: "https://data.gov.lv/dati/eng/dataset/uz"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed (CC0-1.0, as the dataset states)
@@ -643,6 +947,22 @@ sources:
     status: active
     url: https://avaandmed.ariregister.rik.ee/en/downloading-open-data
     terms_url: https://avaandmed.ariregister.rik.ee/en
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "EE-RIK-Open-Data-Terms"
+      name: "Estonian e-Business Register open-data terms"
+      url: "https://avaandmed.ariregister.rik.ee/en"
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "provider-terms"
+      permissions: {commercial: false, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Centre of Registers and Information Systems (RIK), Estonian e-Business Register open data."
+      notice_text: null
+      terms_url: "https://avaandmed.ariregister.rik.ee/en"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: medium
       commercial: unclear until the terms are read
@@ -771,6 +1091,22 @@ sources:
     status: active
     url: https://abr.business.gov.au/Tools/BulkExtract
     terms_url: https://data.gov.au/data/dataset/abn-bulk-extract
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC-BY-3.0-AU"
+      name: "Creative Commons Attribution 3.0 Australia"
+      url: "https://creativecommons.org/licenses/by/3.0/au/"
+      version: "3.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Contains data from the Australian Business Register (ABN Lookup), licensed under CC BY 3.0 AU."
+      notice_text: null
+      terms_url: "https://data.gov.au/data/dataset/abn-bulk-extract"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed"
@@ -817,6 +1153,22 @@ sources:
     status: active
     url: https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf
     terms_url: https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "US-Government-Work"
+      name: "US government work (public domain)"
+      url: "https://www.usa.gov/government-works"
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "public-domain"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: false, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: IRS Exempt Organizations Business Master File Extract (EO BMF), a US government work."
+      notice_text: null
+      terms_url: "https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed"
@@ -841,6 +1193,22 @@ sources:
     status: active
     url: https://download.cms.gov/nppes/NPI_Files.html
     terms_url: https://download.cms.gov/nppes/NPI_Files.html
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "US-Government-Work"
+      name: "US government work (public domain)"
+      url: "https://www.usa.gov/government-works"
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "public-domain"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: false, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Centers for Medicare & Medicaid Services, NPPES (public domain)."
+      notice_text: null
+      terms_url: "https://download.cms.gov/nppes/NPI_Files.html"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: medium
       commercial: "allowed"
@@ -867,6 +1235,22 @@ sources:
     status: active
     url: https://www.data.gouv.fr/fr/datasets/repertoire-national-des-associations/
     terms_url: https://www.etalab.gouv.fr/licence-ouverte-open-licence
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "etalab-2.0"
+      name: "Licence Ouverte / Open Licence 2.0 (Etalab)"
+      url: "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"
+      version: "2.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Ministère de l'Intérieur, Répertoire national des associations, Licence Ouverte 2.0 (Etalab)."
+      notice_text: null
+      terms_url: "https://www.etalab.gouv.fr/licence-ouverte-open-licence"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed"
@@ -891,6 +1275,22 @@ sources:
     status: active
     url: https://www.sunat.gob.pe/descargaPRR/mrc137_padron_reducido.html
     terms_url: https://orientacion.sunat.gob.pe/padron-reducido-del-ruc-para-descarga
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "Provider-Terms"
+      name: null
+      url: null
+      version: null
+      stated: false
+      label: "Licence terms as per the data source provider"
+      basis: "SUNAT publishes the reduced RUC register (padrón reducido) for anyone to download from its website; no licence is stated."
+      class: "provider-terms"
+      permissions: {commercial: false, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Superintendencia Nacional de Aduanas y de Administración Tributaria (SUNAT), padrón reducido del RUC."
+      notice_text: null
+      terms_url: "https://orientacion.sunat.gob.pe/padron-reducido-del-ruc-para-descarga"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: medium
       commercial: "unclear"
@@ -957,6 +1357,22 @@ sources:
     status: active
     url: https://data.gov.ua/dataset/a1799820-195b-4982-8141-6e84f58103e7
     terms_url: https://data.gov.ua/pages/about
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "UA-Data-Gov-UA-Terms"
+      name: "data.gov.ua open data terms"
+      url: "https://data.gov.ua/pages/about"
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Ministry of Justice of Ukraine: Unified State Register of Legal Entities, Individual Entrepreneurs and Public Formations, via data.gov.ua."
+      notice_text: null
+      terms_url: "https://data.gov.ua/pages/about"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: medium
       commercial: "allowed (the owner read data.gov.ua's about page; unrestricted open data, commercial use included)"
@@ -1045,6 +1461,22 @@ sources:
     status: active
     url: https://datos.jus.gob.ar/dataset/registro-nacional-de-sociedades
     terms_url: https://datos.jus.gob.ar/dataset/registro-nacional-de-sociedades
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Ministerio de Justicia de la Nación, Registro Nacional de Sociedades, CC BY 4.0."
+      notice_text: null
+      terms_url: "https://datos.jus.gob.ar/dataset/registro-nacional-de-sociedades"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed"
@@ -1127,6 +1559,22 @@ sources:
     status: active
     url: https://data.texas.gov/dataset/Active-Franchise-Taxpayers/9cir-efmm
     terms_url: https://data.texas.gov/dataset/Active-Franchise-Taxpayers/9cir-efmm
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "Public-Domain"
+      name: "Public domain (as the dataset states)"
+      url: null
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "public-domain"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: false, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Texas Comptroller of Public Accounts, via data.texas.gov."
+      notice_text: null
+      terms_url: "https://data.texas.gov/dataset/Active-Franchise-Taxpayers/9cir-efmm"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed (public domain, as the dataset states)
@@ -1196,6 +1644,22 @@ sources:
     status: active
     url: https://data.gov.cy/el/dataset/mitroo-eggegrammenon-etaireion-emporikon-eponymion-kai-synetairismon-stin-kypro
     terms_url: https://data.gov.cy/el/dataset/mitroo-eggegrammenon-etaireion-emporikon-eponymion-kai-synetairismon-stin-kypro
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Department of Registrar of Companies and Intellectual Property, Republic of Cyprus (data.gov.cy), CC BY 4.0."
+      notice_text: null
+      terms_url: "https://data.gov.cy/el/dataset/mitroo-eggegrammenon-etaireion-emporikon-eponymion-kai-synetairismon-stin-kypro"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed"
@@ -1242,6 +1706,22 @@ sources:
     status: active
     url: https://opendata.swiss/de/dataset/firmen-nach-zweck-rechtsform-und-standort
     terms_url: https://opendata.swiss/en/terms-of-use
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "opendata.swiss-terms_by"
+      name: "opendata.swiss terms of use: open use, must provide the source"
+      url: "https://opendata.swiss/en/terms-of-use"
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Federal Commercial Registry Office (Zefix), via the Canton of Basel-Landschaft (data.bl.ch); modified by lei-commons."
+      notice_text: null
+      terms_url: "https://opendata.swiss/en/terms-of-use"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: allowed
@@ -1330,6 +1810,22 @@ sources:
     status: active
     url: https://register-of-charities.charitycommission.gov.uk/en/register/full-register-download
     terms_url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "OGL-UK-3.0"
+      name: "Open Government Licence v3.0"
+      url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+      version: "3.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: true}
+      attribution_text: "Contains public sector information licensed under the Open Government Licence v3.0 (Charity Commission for England and Wales)."
+      notice_text: "Contains public sector information licensed under the Open Government Licence v3.0."
+      terms_url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed"
@@ -1412,6 +1908,22 @@ sources:
     status: active
     url: https://podatki.gov.si/dataset/poslovni-register-slovenije
     terms_url: https://podatki.gov.si/dataset/poslovni-register-slovenije
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "AJPES, Poslovni register Slovenije, CC BY 4.0."
+      notice_text: null
+      terms_url: "https://podatki.gov.si/dataset/poslovni-register-slovenije"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed"
@@ -1436,6 +1948,22 @@ sources:
     status: active
     url: https://csu.gov.cz/registr-ekonomickych-subjektu-otevrena-data-dokumentace
     terms_url: https://csu.gov.cz/registr-ekonomickych-subjektu-otevrena-data-dokumentace
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: Czech Statistical Office (ČSÚ), Registr ekonomických subjektů, CC BY 4.0; modified by lei-commons."
+      notice_text: null
+      terms_url: "https://csu.gov.cz/registr-ekonomickych-subjektu-otevrena-data-dokumentace"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "unclear"
@@ -1461,6 +1989,22 @@ sources:
     status: active
     url: https://data.gov.tw/dataset/9400
     terms_url: https://data.gov.tw/license
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "OGDL-Taiwan-1.0"
+      name: "Open Government Data License, version 1.0 (Taiwan)"
+      url: "https://data.gov.tw/license"
+      version: "1.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Ministry of Finance, R.O.C. (Taiwan), Open Government Data License, version 1.0."
+      notice_text: null
+      terms_url: "https://data.gov.tw/license"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed"
@@ -1486,6 +2030,22 @@ sources:
     status: active
     url: https://open.canada.ca/data/dataset/21118663-1847-48ce-81ce-1ac7cff674c0
     terms_url: https://open.canada.ca/en/open-government-licence-canada
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "OGL-Canada-2.0"
+      name: "Open Government Licence - Canada 2.0"
+      url: "https://open.canada.ca/en/open-government-licence-canada"
+      version: "2.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: true}
+      attribution_text: "Contains information licensed under the Open Government Licence - Canada (Canada Revenue Agency)."
+      notice_text: "Contains information licensed under the Open Government Licence - Canada."
+      terms_url: "https://open.canada.ca/en/open-government-licence-canada"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed"
@@ -1510,6 +2070,22 @@ sources:
     status: active
     url: https://belastingdienst.nl/wps/wcm/connect/bldcontentnl/themaoverstijgend/brochures_en_publicaties/open_data_anbi
     terms_url: https://belastingdienst.nl/wps/wcm/connect/bldcontentnl/themaoverstijgend/brochures_en_publicaties/open_data_anbi
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "CC0-1.0"
+      name: "Creative Commons Zero 1.0 Universal (public domain dedication)"
+      url: "https://creativecommons.org/publicdomain/zero/1.0/"
+      version: "1.0"
+      stated: true
+      label: null
+      basis: null
+      class: "public-domain"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: false, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Belastingdienst, open data ANBI, CC0."
+      notice_text: null
+      terms_url: "https://belastingdienst.nl/wps/wcm/connect/bldcontentnl/themaoverstijgend/brochures_en_publicaties/open_data_anbi"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed"
@@ -1572,6 +2148,22 @@ sources:
     status: active
     url: https://www.oscr.org.uk/about-charities/search-the-register/download-the-scottish-charity-register/
     terms_url: https://www.oscr.org.uk/crown-copyright
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "OGL-UK-3.0"
+      name: "Open Government Licence v3.0"
+      url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+      version: "3.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: true}
+      attribution_text: "Contains information from the Scottish Charity Register supplied by the Office of the Scottish Charity Regulator and licensed under the Open Government Licence v3.0."
+      notice_text: "Contains public sector information licensed under the Open Government Licence v3.0."
+      terms_url: "https://www.oscr.org.uk/crown-copyright"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed"
@@ -1840,6 +2432,22 @@ sources:
     status: active
     url: https://banks.data.fdic.gov/docs/
     terms_url: https://www.fdic.gov/policies/privacy
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "US-Government-Work"
+      name: "US government work (public domain)"
+      url: "https://www.usa.gov/government-works"
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "public-domain"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: false, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Federal Deposit Insurance Corporation, BankFind Suite."
+      notice_text: null
+      terms_url: "https://www.fdic.gov/policies/privacy"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed (public domain)"
@@ -1863,6 +2471,22 @@ sources:
     status: active
     url: https://ncua.gov/analysis/credit-union-corporate-call-report-data/quarterly-data
     terms_url: https://ncua.gov/policies
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "US-Government-Work"
+      name: "US government work (public domain)"
+      url: "https://www.usa.gov/government-works"
+      version: null
+      stated: true
+      label: null
+      basis: null
+      class: "public-domain"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: false, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: National Credit Union Administration, quarterly call report data."
+      notice_text: null
+      terms_url: "https://ncua.gov/policies"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-20"
     assessment:
       risk: low
       commercial: "allowed (public domain)"
