@@ -100,6 +100,30 @@ sources:
   ch-bl-zefix:
     active: [ACTIVE, BEING_CANCELLED]   # in liquidation: still on the register (GLEIF's convention)
 
+  # Sweden: lc_ingest.bulk_batch8 composes the word from the register's codes: "Registrerad"; a pending procedure
+  # (LI liquidation, KK bankruptcy, FR/AC restructuring or composition, FU/DE merger or division, GROM cross-border
+  # conversion); or "Avregistrerad: <reason code>". The reason codes' meanings are read from their abbreviations
+  # (KKAV bankruptcy concluded, LIAV liquidation concluded, FUAV merger, DELAV division, AKEJH share capital not
+  # raised, OVERK dormant, ...), to be confirmed against Bolagsverket's code list.
+  se-bolagsverket:
+    active: [Registrerad, Företagsrekonstruktion, Ackord, Fusion pågår, Delning pågår, Gränsöverskridande omvandling pågår]
+    in-liquidation: [Likvidation, Konkurs]
+    merged: ["Avregistrerad: FUAV", "Avregistrerad: DELAV", "Avregistrerad: OMAV", "Avregistrerad: OMBAB"]
+    dissolved: ["Avregistrerad: KKAV", "Avregistrerad: LIAV", "Avregistrerad: UTLKKLI", "Avregistrerad: VERKUPP"]
+    struck-off: ["Avregistrerad: AKEJH", "Avregistrerad: BABAKEJH", "Avregistrerad: OVERK", "Avregistrerad: ARSEED",
+                 "Avregistrerad: VDSAK"]
+    inactive: [Avregistrerad, "Avregistrerad: AVREG", "Avregistrerad: DOM", "Avregistrerad: GROMAV"]
+
+  # Israel: the registers' own Hebrew words (~ stands for the register's quotation mark).
+  il-ica-npo:
+    active: [רשומה, פעילה, החייאה, הוגשה בקשת פירוק לבית משפט, כונס נכסים]   # registered, active, revived; a
+    #   winding-up petition filed and a receiver appointed leave it on the register (GLEIF's convention)
+    in-liquidation: [ניתן צו פירוק על ידי בית משפט, בהליכי פירוק מרצון, בפרוק מרצון, בפרוק ע~י בימ~ש, פירוק זמני]
+    dissolved: [פורקה מרצון, מחוסלת מרצון]
+    struck-off: [נמחקה, מחוקה]
+    merged: [חיסול עקב מיזוג, מחוסלת עקב מיזוג]
+    unknown: [בתהליכי רישום]   # in the process of registration
+
   lv-ur:
     active: [Registered]
     dissolved: [Removed from the register]   # removed, or reorganised away
