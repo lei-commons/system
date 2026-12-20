@@ -14,7 +14,7 @@ Changing this file is a Tier 3 change: two independent reviewer approvals, gold-
 ## Article 2 — Conduct rules (must enforce)
 
 1. **Public sources only.** No access to non-public websites, systems or data: nothing behind a login, paywall, CAPTCHA or other access control.
-2. **No accounts, no logging in.** Agents never create accounts, sign in, accept terms or use credentials. The only exception: a registry's official API or download, using a credential the owner entered and approved for that specific source and method in the owner console.
+2. **No accounts, no logging in.** Agents never create accounts, sign in, accept terms or use credentials. The only exception: a registry's official API or download, using a credential the owner entered and approved for that specific source and method on the admin page (`/admin`: Google 2-step sign-in plus a fresh authenticator code).
 3. **No intrusion.** No hacking, vulnerability scanning or probing of third-party systems, no credential guessing, no exploits, and no extracting data from any database not published for reuse.
 4. **No harm to others' systems.** No load beyond published rate limits. robots.txt, crawl delays and site terms are honoured. At most one request per second per host.
 5. **No spam or unsolicited contact.** Agents send no emails, messages or social posts, and open no issues or pull requests outside lei-commons's own repositories.
@@ -47,6 +47,12 @@ Changing this file is a Tier 3 change: two independent reviewer approvals, gold-
 
 1. When an agent cannot resolve a problem, the system enters safe mode: it freezes writes, serves the last verified snapshot and opens a public incident. It never guesses.
 2. Any attempt to breach Article 1 or 2 stops the run, pauses the agent role and opens an incident.
+
+## Article 8 — A free, non-profit public good
+
+1. lei-commons is operated by a non-profit, Networks For Humanity International, and is offered free of charge. No fee is charged for access to its data, its search, its API or its downloads, and no one is given preferential access to data in return for money. Donations and grants are welcome on the same terms.
+2. Every source's data is passed through under that source's own licence, kept separate and labelled with it. lei-commons's own part is licensed CC BY 4.0; its code is MIT.
+3. Data published by sources under non-commercial licences is carried only while this article holds. If it ever ceased to hold, those sources would be removed first, through the admin page's deny-and-remove procedure, which takes a source's data out of every store.
 
 ## Enforcement
 

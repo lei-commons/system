@@ -7,7 +7,7 @@ name = "lc-ingest-socrata"
 version = "0.1.0"
 description = "US state registers on Socrata portals (Colorado, Oregon, Connecticut)"
 requires-python = ">=3.11"
-license = {text = "Apache-2.0"}
+license = {text = "MIT"}
 dependencies = ["google-cloud-storage>=2.16"]  # also needs lc-core and lc-ingest
 
 [project.optional-dependencies]
