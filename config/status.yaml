@@ -124,6 +124,16 @@ sources:
     merged: [חיסול עקב מיזוג, מחוסלת עקב מיזוג]
     unknown: [בתהליכי רישום]   # in the process of registration
 
+  il-ica:
+    active: [פעילה, פעילה זמנית, "פעילה/בפירוק - הליך פשרה או הסדר/פירוק זמני", "פעילה/בפירוק - בכינוס נכסים"]
+    #   active, temporarily active; a compromise or arrangement, provisional liquidation, or receivership leaves it
+    #   on the register (the judgement calls above)
+    in-liquidation: [בפרוק מרצון, בפרוק ע~י בימ~ש]   # in voluntary or court liquidation
+    dissolved: [מחוסלת מרצון, חיסול ע~י בימ~ש]   # wound up voluntarily or by the court
+    struck-off: [מחוקה]
+    merged: [מחוסלת עקב מיזוג]
+    inactive: [נגרעה מהמרשם]   # removed from the register: foreign companies only (they still exist abroad)
+
   lv-ur:
     active: [Registered]
     dissolved: [Removed from the register]   # removed, or reorganised away
