@@ -1011,15 +1011,41 @@ sources:
     status: active
     url: https://www.donneesquebec.ca/recherche/fr/dataset/registre-des-entreprises
     terms_url: https://creativecommons.org/licenses/by-nc-sa/4.0/
+    licence_record:  # licence pass-through §3.1: non-commercial, carried under constitution Article 8 (owner approval 2026-12-22)
+      id: "CC-BY-NC-SA-4.0"
+      name: "Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International"
+      url: "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "non-commercial"
+      permissions: {commercial: false, adaptation: true, redistribution: true, share_alike: true, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: Registraire des entreprises du Québec, open data (Données Québec), licensed under CC BY-NC-SA 4.0; modified by lei-commons."
+      notice_text: null
+      terms_url: "https://www.donneesquebec.ca/recherche/fr/dataset/registre-des-entreprises"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-22"
     assessment:
       risk: high
       commercial: not allowed (NonCommercial)
       attribution: required, and ShareAlike
       summary: >-
-        Données Québec lists the Registre des entreprises under CC BY-NC-SA 4.0: no commercial use, and derivatives
-        under the same licence. That conflicts with an open directory anyone may reuse commercially. Listed so it
-        can be denied explicitly. It also includes sole proprietorships.
+        Données Québec publishes the Registre des entreprises under CC BY-NC-SA 4.0: no commercial use, and
+        derivatives under the same licence. The owner approved it on 2026-12-22 under the licence pass-through model:
+        its records carry their own licence and are carried only while constitution Article 8 (free, non-profit)
+        holds. A monthly ZIP of six CSVs (about 3M enterprises, 1.27M of them individual enterprises and
+        partnerships, which are people and are dropped).
       verified: false
+    # Built 2026-12-22 on trial: lc_ingest.bulk_batch9 QUEBEC, the ZIP found through Données Québec's CKAN catalogue.
+    # Minted under CA-QC-NEQ (no GLEIF code for the register is confirmed in the repository; add it before promotion
+    # if one is). A federal or other province's company registered in Québec is also in its home register (ca-ised,
+    # ...) under that register's number: two records, never a guessed merge.
+    pipeline: {stage: trial, job: ingest-qc, image: ingest-bulk, store: ca-qc-req, records_as: ca-qc-req,
+               label: Registraire des entreprises (Québec), refresh: monthly,
+               dataset: "Registre des entreprises, open data (Données Québec)",
+               attribution: "Source: Registraire des entreprises du Québec, open data (Données Québec), licensed under CC BY-NC-SA 4.0; modified by lei-commons."}
 
   - id: cz-justice
     name: Czech Public Register (Ministry of Justice)
@@ -1700,20 +1726,45 @@ sources:
     country: "CO"
     access: open
     method: bulk
-    licence: "unverified"
-    cadence: irregular
+    licence: "CC-BY-SA-4.0"
+    cadence: weekly
     status: active
     url: https://www.datos.gov.co/d/c82u-588k
-    terms_url: https://www.datos.gov.co/d/c82u-588k
+    terms_url: https://www.datos.gov.co/Comercio-Industria-y-Turismo/Personas-Naturales-Personas-Jur-dicas-y-Entidades-/c82u-588k/about_data
+    licence_record:  # licence pass-through §3.1: share-alike (the owner read the dataset's licence, 2026-12-22)
+      id: "CC-BY-SA-4.0"
+      name: "Creative Commons Attribution-ShareAlike 4.0 International"
+      url: "https://creativecommons.org/licenses/by-sa/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "share-alike"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: true, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: Registro Único Empresarial y Social (RUES), Confecámaras and the chambers of commerce, via datos.gov.co, licensed under CC BY-SA 4.0; modified by lei-commons."
+      notice_text: null
+      terms_url: "https://www.datos.gov.co/Comercio-Industria-y-Turismo/Personas-Naturales-Personas-Jur-dicas-y-Entidades-/c82u-588k/about_data"
+      click_through: false
+      verified_by: "owner (suggestion on the Data sources tab)"
+      verified_on: "2026-12-22"
     assessment:
-      risk: high
-      commercial: "unclear"
-      attribution: "unverified"
+      risk: medium
+      commercial: "allowed (share-alike)"
+      attribution: "required, and ShareAlike"
       summary: >-
-        Chambers of commerce registry data on the national open-data portal; publisher and licence not confirmed.
-        Mixed with natural-person merchants, who would be dropped; perhaps 0.8-1.5M legal persons and non-profits
-        (estimate).
+        The chambers of commerce's register on the national open-data portal, CC BY-SA 4.0 (the owner, 2026-12-22).
+        Mostly natural-person merchants (about 4 in 5 rows of a 5,000-row sample), never requested: only legal
+        persons and non-profits (categoría de matrícula 01) and only the entity's own columns. No address in the
+        dataset.
       verified: false
+    # Built 2026-12-22 on trial: lc_ingest.bulk_batch9 COLOMBIA, the Socrata export on the ingest-bulk image (as
+    # Pennsylvania: one plain export, grouped by the job). A company has one matrícula per chamber it has been
+    # domiciled in: one entity per valid NIT (DIAN check digit), minted under CO-NIT; a row without one is minted
+    # under its chamber and matrícula (CO-RUES), never merged on a guess.
+    pipeline: {stage: trial, job: ingest-co-rues, image: ingest-bulk, store: co-rues, records_as: co-rues,
+               label: RUES chambers of commerce (Colombia), refresh: weekly,
+               dataset: "RUES: personas jurídicas y entidades sin ánimo de lucro (datos.gov.co c82u-588k)",
+               attribution: "Source: Registro Único Empresarial y Social (RUES), Confecámaras and the chambers of commerce, via datos.gov.co, licensed under CC BY-SA 4.0; modified by lei-commons."}
 
   - id: ca-bc-orgbook
     name: "British Columbia OrgBook BC (BC Registries)"
@@ -1947,19 +1998,44 @@ sources:
     country: "LT"
     access: open
     method: bulk
-    licence: "unverified (CC-BY-4.0 per a third party)"
+    licence: "CC-BY-4.0"
     cadence: daily
     status: active
-    url: https://www.registrucentras.lt/atviri-duomenys-ir-statistika
-    terms_url: https://www.registrucentras.lt/atviri-duomenys-ir-statistika
+    url: https://www.registrucentras.lt/atviri-duomenys-ir-statistika/jar-pirminiai-duomenys-raw-data
+    terms_url: https://www.registrucentras.lt/atviri-duomenys-ir-statistika/jar-pirminiai-duomenys-raw-data
+    licence_record:  # licence pass-through §3.1 (the owner read the page's licence, 2026-12-22)
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: State Enterprise Centre of Registers (Registrų centras), Register of Legal Entities open data, https://www.registrucentras.lt/atviri-duomenys-ir-statistika, licensed under CC BY 4.0; modified by lei-commons (people's businesses and branches left out, fields mapped)."
+      notice_text: null
+      terms_url: "https://www.registrucentras.lt/atviri-duomenys-ir-statistika/jar-pirminiai-duomenys-raw-data"
+      click_through: false
+      verified_by: "owner (suggestion on the Data sources tab)"
+      verified_on: "2026-12-22"
     assessment:
-      risk: medium
+      risk: low
       commercial: "allowed"
-      attribution: "required (cite Registrų centras)"
+      attribution: "required (cite Registrų centras, link the licence, indicate changes)"
       summary: >-
-        Code, name, legal form, status, address and dates for about 250k legal persons including deregistered ones
-        (estimate). Publisher pages were not readable by the scan; licence to confirm.
+        Daily pipe-separated CSVs of registered (237k) and deregistered (316k) legal entities: code, name, legal
+        form, legal status, address and dates, CC BY 4.0 (the owner, 2026-12-22). Individual enterprises (one
+        person's business), general and limited partnerships and family homes are people and are dropped, and so
+        are Lithuanian legal persons' branches.
       verified: false
+    # Built 2026-12-22 on trial: lc_ingest.bulk_batch9 LITHUANIA, both files found daily on the open-data page.
+    # Minted under LT-JAR (no GLEIF code for the register is confirmed in the repository). The foreign legal
+    # entities' branches file (the page's third row) wasn't sampled; the registered file already lists them.
+    pipeline: {stage: trial, job: ingest-lt, image: ingest-bulk, store: lt-jar, records_as: lt-jar,
+               label: Register of Legal Entities (Lithuania), refresh: daily,
+               dataset: "Juridinių asmenų registras, raw data (Registrų centras)",
+               attribution: "Source: State Enterprise Centre of Registers (Registrų centras), Register of Legal Entities open data, licensed under CC BY 4.0; modified by lei-commons."}
 
   - id: eu-ted
     name: "EU Tenders Electronic Daily (Publications Office of the EU)"
@@ -1986,19 +2062,43 @@ sources:
     country: "MD"
     access: open
     method: bulk
-    licence: "not specified"
+    licence: "Open data (Open Definition 2.1)"
     cadence: irregular
     status: active
     url: https://dataset.gov.md/en/dataset/11736-date-din-registrul-de-stat-al-unitatilor-de-drept-privind-intreprinderile-inregistrate-in-repu
-    terms_url: https://dataset.gov.md/en/dataset/11736-date-din-registrul-de-stat-al-unitatilor-de-drept-privind-intreprinderile-inregistrate-in-repu
+    terms_url: https://opendefinition.org/od/2.1/en/
+    licence_record:  # licence pass-through §3.1: the portal's footer names the Open Definition (owner, 2026-12-22)
+      id: "Open-Definition-2.1"
+      name: "Open data, as defined by the Open Definition 2.1 (dataset.gov.md)"
+      url: "https://opendefinition.org/od/2.1/en/"
+      version: "2.1"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Public Services Agency (Agenția Servicii Publice), State Register of legal units, via dataset.gov.md; modified by lei-commons."
+      notice_text: null
+      terms_url: "https://opendefinition.org/od/2.1/en/"
+      click_through: false
+      verified_by: "owner (suggestion on the Data sources tab)"
+      verified_on: "2026-12-22"
     assessment:
-      risk: high
-      commercial: "unclear"
-      attribution: "unclear"
+      risk: medium
+      commercial: "allowed (open data; to confirm with the agency)"
+      attribution: "given (the agency and the portal)"
       summary: >-
-        XLSX snapshots of registered enterprises, about 200k (estimate); individual entrepreneurs dropped. The
-        portal says 'License Not Specified', so the agency would have to be asked for a licence first.
+        Workbook snapshots of the State Register of legal units (305k units on 2026-12-21). The dataset page says
+        "License Not Specified"; the portal's footer names the Open Definition 2.1 (the owner, 2026-12-22), to
+        confirm with the agency. Individual enterprises, peasant households and partnerships are dropped, and the
+        leaders' and founders' columns are never read.
       verified: false
+    # Built 2026-12-22 on trial: lc_ingest.bulk_batch9 MOLDOVA, the newest workbook found through the portal's CKAN
+    # catalogue. Minted under MD-IDNO (no GLEIF code for the register is confirmed in the repository).
+    pipeline: {stage: trial, job: ingest-md, image: ingest-bulk, store: md-asp, records_as: md-asp,
+               label: State Register of legal units (Moldova), refresh: irregular (about weekly),
+               dataset: "State Register of legal units: enterprises (dataset.gov.md 11736)",
+               attribution: "Source: Public Services Agency (Agenția Servicii Publice), State Register of legal units, via dataset.gov.md; modified by lei-commons."}
 
   - id: si-ajpes-prs
     name: "Slovenian Business Register (AJPES)"
