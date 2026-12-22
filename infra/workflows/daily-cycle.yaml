@@ -258,10 +258,14 @@ main:
         value: job
         in:
         - ingest-us-ia
+        - ingest-qc
         - ingest-se
         - ingest-il-ica
         - ingest-il-npo
+        - ingest-co-rues
         - ingest-ch-bl
+        - ingest-lt
+        - ingest-md
         steps:
         - trial_run:
             try:

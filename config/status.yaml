@@ -317,3 +317,37 @@ sources:
     dissolved: ["Dissolved*"]
     merged: [Amalgamated, Inactive - Amalgamated]
     inactive: [Inactive, Discontinued, Inactive - Discontinued, "Inactive -*"]
+
+  # Batch 9 (2026-12-22, lc_ingest.bulk_batch9), on trial. Words as the samples the owner downloaded give them.
+  lt-jar:                      # the register's legal status; "Išregistruotas" for every deregistered entity
+    active: [Teisinis stat neįregistruotas, Pertvarkomas, Reorganizuojamas, Dalyvaujantis reorganizavime,
+             Restruktūrizuojamas, Dalyvaujantis atskyrime, Dalyvaujanti 1 valst jungimesi,
+             Jungiama peržengiant 1 valstyb, JA jung peržengiant 1 valst, Skaidoma peržengiant 1 valst,
+             Inic. EB jungimosi būdu]
+    #   no special status registered; being transformed, reorganised, restructured, split or merged (cross-border
+    #   too): still on the register (the judgement calls above)
+    in-liquidation: [Likviduojamas, Likviduojamas dėl bankroto, Inicijuojamas likvidavimas, Bankrutuojantis,
+                     Bankrutavęs]
+    dissolved: [Išregistruotas]
+
+  md-asp:                      # built from the liquidation date: the workbook has no status column
+    active: [Înregistrată]
+    dissolved: [Lichidată]
+
+  ca-qc-req:                   # the register's words (DomaineValeur STAT_IMMAT); ": en faillite" where IND_FAIL is set
+    active: [Immatriculée]
+    in-liquidation: ["Immatriculée: en faillite"]
+    struck-off: ["Radiée d'office", "Radiée d'office (article 59)", "Radiée d'office: en faillite",
+                 "Radiée d'office (article 59): en faillite"]
+    dissolved: [Radiée sur demande, "Radiée sur demande: en faillite"]
+    inactive: ["Radiée d'office (constituée hors Québec)*", "Radiée d'office (article 59) (constituée hors Québec)*",
+               "Radiée sur demande (constituée hors Québec)*"]
+    #   a company constituted under another law, struck from Québec's register: it left Québec
+    unknown: [Non immatriculée]
+
+  co-rues:                     # the chambers' estado de la matrícula
+    active: [ACTIVA, "MATRÍCULA NUEVA, CONSTITUCIÓN POR TRASLADO"]
+    dissolved: [CANCELADA]
+    struck-off: [MATRÍCULA CANCELADA LEY 1429]   # cancelled for not renewing (Ley 1429 de 2010, art. 50)
+    inactive: [MATRÍCULA CANCELADA POR TRASLADO DE DOMICILIO, MATRICULA INACTIVA POR PERDIDA DE CALIDAD DE COMERCIANTE]
+    unknown: [SIN ESTADO, NO ASIGNADO, NO COMPETENCIA DE LA CAMARA]
