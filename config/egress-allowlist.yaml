@@ -70,6 +70,14 @@ registry_hosts:
   # Peru's SUNAT padrón reducido del RUC (pe-sunat-ruc; source approved by the owner 2026-11-26, host with
   # system PR "trial: Peru SUNAT", approved on /admin): its daily ZIP.
   - www2.sunat.gob.pe
+  # With the sources the owner approved on 2026-12-22 (system PR "trials: Poland, Germany, Northern Ireland charities,
+  # Find a Tender"): Poland's KRS open API (pl-krs: one extract per KRS number and the daily bulletin, at one
+  # request a second), OffeneRegister.de's frozen 2017-2019 file (de-offeneregister: fetched once; host taken from
+  # the file's published name, an assumption until the first trial run) and the Find a Tender service's OCDS API
+  # (gb-find-a-tender: release packages in pages of 100). Northern Ireland's charities are owner-supplied: no host.
+  - api-krs.ms.gov.pl
+  - daten.offeneregister.de
+  - www.find-tender.service.gov.uk
   # Owner approved 2026-11-09 for the ACRA datasets: data.gov.sg starts a download at
   # api-open and serves the file from a signed S3 link in its Singapore region.
   - api-open.data.gov.sg
