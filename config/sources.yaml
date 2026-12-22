@@ -1024,7 +1024,7 @@ sources:
       attribution_text: "Source: Registraire des entreprises du Québec, open data (Données Québec), licensed under CC BY-NC-SA 4.0; modified by lei-commons."
       notice_text: null
       terms_url: "https://www.donneesquebec.ca/recherche/fr/dataset/registre-des-entreprises"
-      click_through: false
+      click_through: true  # the pass-through pilot (owner, 2026-12-22); enforced from licensing phase 3
       verified_by: "lei-commons (from the registry)"
       verified_on: "2026-12-22"
     assessment:
