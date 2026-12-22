@@ -74,6 +74,14 @@ registry_hosts:
   # api-open and serves the file from a signed S3 link in its Singapore region.
   - api-open.data.gov.sg
   - s3.ap-southeast-1.amazonaws.com
+  # With the sources the owner approved on 2026-12-22 (system PR "trials: Lithuania, Moldova, Québec, Colombia"):
+  # Lithuania's Register of Legal Entities open data (lt-jar: the open-data page and its CSV links), Moldova's State
+  # Register (md-asp: dataset.gov.md's CKAN catalogue and its workbooks), Québec's register (ca-qc-req: Données
+  # Québec's CKAN catalogue and its ZIP) and Colombia's RUES (co-rues: datos.gov.co's Socrata export).
+  - www.registrucentras.lt
+  - dataset.gov.md
+  - www.donneesquebec.ca
+  - www.datos.gov.co
   - index.commoncrawl.org
   - data.commoncrawl.org
 
