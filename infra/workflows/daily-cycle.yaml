@@ -261,7 +261,11 @@ main:
         - ingest-se
         - ingest-il-ica
         - ingest-il-npo
+        - ingest-pl-krs
         - ingest-ch-bl
+        - ingest-gb-ccni
+        - ingest-gb-fts
+        - ingest-de-or
         steps:
         - trial_run:
             try:

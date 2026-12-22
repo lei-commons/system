@@ -195,6 +195,8 @@ class Profile:
     guard_names: bool = False  # drop a record whose name holds an email address or phone number (it may be a person's)
     fetch: object = None   # (gateway, url, out) -> bytes, for a file not fetched through the gateway (owner-supplied)
     tidy: object = None    # (bucket, source, processed keys, production, log), after each run (owner-supplied)
+    plan: object = None    # (gateway, manifest, today) -> (key, url), for an API read in slices: the slice's cursor
+                           # lives in the store's manifest, which the run writes only once the slice is done
 
     def url(self) -> str:
         return self.file_url

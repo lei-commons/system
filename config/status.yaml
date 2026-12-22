@@ -317,3 +317,20 @@ sources:
     dissolved: ["Dissolved*"]
     merged: [Amalgamated, Inactive - Amalgamated]
     inactive: [Inactive, Discontinued, Inactive - Discontinued, "Inactive -*"]
+
+  pl-krs:                      # lc_ingest.bulk_batch10: the extract has no status word; one is built from it
+    active: [Wpisany do rejestru, Postępowanie restrukturyzacyjne, Postępowanie naprawcze]
+    #   registered; restructuring or recovery proceedings leave it on the register (the judgement calls above)
+    in-liquidation: [W likwidacji, Upadłość, Rozwiązanie]   # in liquidation, bankruptcy, dissolution ordered
+    struck-off: [Wykreślony]   # deleted from the register
+
+  de-offeneregister:           # OffeneRegister.de's current_status (2017-2019)
+    active: [currently registered]
+    struck-off: [removed]      # deleted from the register (gelöscht); the cause isn't given
+
+  gb-ccni:                     # data-downloads' tools/clean_ccni.py writes one of these two
+    active: [Registered]
+    inactive: [Removed]        # as gb-ccew: a removed charity may still exist, no longer as a charity
+
+  gb-find-a-tender:            # notices don't state a status; a body in a 2021 notice may since have been abolished
+    unknown: [Not stated in procurement notices]
