@@ -83,12 +83,11 @@ registry_hosts:
   - api-open.data.gov.sg
   - s3.ap-southeast-1.amazonaws.com
   # With the sources the owner approved on 2026-12-22 (system PR "trials: Lithuania, Moldova, Québec, Colombia"):
-  # Lithuania's Register of Legal Entities open data (lt-jar: the open-data page and its CSV links), Moldova's State
-  # Register (md-asp: dataset.gov.md's CKAN catalogue and its workbooks), Québec's register (ca-qc-req: Données
-  # Québec's CKAN catalogue and its ZIP) and Colombia's RUES (co-rues: datos.gov.co's Socrata export).
-  - www.registrucentras.lt
+  # Moldova's State Register (md-asp: dataset.gov.md's CKAN catalogue and its workbooks) and Colombia's RUES
+  # (co-rues: datos.gov.co's Socrata export). Lithuania (www.registrucentras.lt: it answered 403) and Québec
+  # (www.donneesquebec.ca: the file is behind an agree-before-download page on another site) were removed on
+  # 2026-12-23: both are owner-supplied now (data-downloads).
   - dataset.gov.md
-  - www.donneesquebec.ca
   - www.datos.gov.co
   - index.commoncrawl.org
   - data.commoncrawl.org
