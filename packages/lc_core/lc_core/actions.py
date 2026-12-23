@@ -24,8 +24,11 @@ SOURCE_LABELS = {"source-approve": "Approve", "source-deny": "Deny", "source-pen
 # A source on trial marked invalid after failing on several days (lc_core.validity; owner decision 2026-11-22):
 # the owner re-approves it, which writes an approval newer than the mark, so it is tried again for as many days.
 RETRY_ACTION = "source-retry"
-# Changes to the registry itself (lc_core.source_edits): add, edit or remove a source, or leave Claude a suggestion.
-EDIT_ACTIONS = ("source-add", "source-edit", "source-remove", "source-hint")
+# Changes to the registry itself (lc_core.source_edits): add, edit or remove a source, or leave Claude a suggestion;
+# and licence-edit:<source>, an edit to a source's licence record (lc_core.licence_edits: the runtime overlay the
+# snapshot, DeDi, the API and the site read; licence pass-through §3.2).
+LICENCE_ACTION = "licence-edit"
+EDIT_ACTIONS = ("source-add", "source-edit", "source-remove", "source-hint", LICENCE_ACTION)
 # Tools: one-off runs with their command overridden (they replaced the gateway-probe and load-test workflows when
 # GitHub lost its manual triggers, 2026-11-21). probe:<https URL> asks a source for its first kilobyte through the
 # gateway (allow-list, pacing, fixed address; ingest_gleif.probe); load-test:<records>:<seconds> builds a synthetic
