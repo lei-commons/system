@@ -1662,20 +1662,49 @@ sources:
     country: "PL"
     access: open
     method: api
-    licence: "unverified"
+    licence: "Re-use under the KRS Act Art. 4b(2) and the Open Data Act Art. 24(1) (no licence named)"
     cadence: daily
     status: active
     url: https://prs.ms.gov.pl/krs/openApi
     terms_url: https://prs.ms.gov.pl/krs/openApi
+    licence_record:  # licence pass-through §3.1: no licence named; the statutory basis the owner cited (2026-12-22)
+      id: "Provider-Terms"
+      name: null
+      url: null
+      version: null
+      stated: false
+      label: "Licence terms as per the data source provider"
+      basis: "Article 4b(2) of the Act of 20 August 1997 on the National Court Register (Dz. U. 2021 item 112, as amended), with Article 24(1) of the Act of 11 August 2021 on open data and the re-use of public sector information (Dz. U. 2021 item 1641): the register's data published through its open API may be re-used, for commercial and non-commercial purposes. Personal data in it fall under the GDPR (Regulation (EU) 2016/679); lei-commons reads none (section 2 is never read)."
+      class: "provider-terms"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: Krajowy Rejestr Sądowy (National Court Register), Ministry of Justice of Poland, open API; modified by lei-commons."
+      notice_text: null
+      terms_url: "https://prs.ms.gov.pl/krs/openApi"
+      click_through: false
+      verified_by: "lei-commons (from the owner's note, 2026-12-22)"
+      verified_on: "2026-12-22"
     assessment:
       risk: medium
-      commercial: "unclear"
-      attribution: "unverified"
+      commercial: "allowed (Open Data Act: re-use for commercial and non-commercial purposes)"
+      attribution: "source and modification stated"
       summary: >-
-        Keyless API with rich extracts (name, KRS, NIP, REGON, legal form, address, PKD, status) and a daily change
-        bulletin; about 970k companies, foundations and associations. No bulk file, so building it means fetching
-        each number, politely; no licence stated. Board members kept as names and roles only.
+        Keyless API with full current extracts (name, KRS, NIP, REGON, legal form, address, PKD, winding-up) and a
+        daily bulletin of changed numbers (about 3,700 a day in December 2026). No bulk file: the register (about
+        1.29M numbers, registers P and S) is read one number at a time at one request a second, so a first full
+        pass takes weeks (each run's krs-sample event projects it). The owner approved it on 2026-12-22, citing
+        Art. 4b(2) of the KRS Act and Art. 24(1) of the Open Data Act. Board members, proxies and partners
+        (section 2) are never read.
       verified: false
+    # Built 2026-12-22 on trial: lc_ingest.bulk_batch10 POLAND. Each run reads api.numbers_per_run numbers from a
+    # cursor in the store's manifest and up to api.bulletin_numbers of the numbers the bulletins list since the last
+    # run, each in register P, then S. Minted under PL-KRS (no GLEIF code for the register is confirmed in the
+    # repository; add it before promotion if one is). A full extract per number: only current entities answer, so a
+    # deleted one is never listed.
+    pipeline: {stage: trial, job: ingest-pl-krs, image: ingest-bulk, store: pl-krs, records_as: pl-krs,
+               label: Krajowy Rejestr Sądowy (Poland), refresh: daily,
+               dataset: "Krajowy Rejestr Sądowy, open API (api-krs.ms.gov.pl)",
+               attribution: "Source: Krajowy Rejestr Sądowy (National Court Register), Ministry of Justice of Poland, open API; modified by lei-commons.",
+               api: {numbers_per_run: 900, bulletin_numbers: 100, bulletin_days: 3, top: 1300000}}
 
   - id: us-tx-franchise
     name: "Texas Comptroller active franchise tax permit holders (data.texas.gov)"
@@ -2387,38 +2416,91 @@ sources:
     access: open
     method: bulk
     licence: "OGL-UK-3.0"
-    cadence: irregular
+    cadence: irregular (the owner exports it every few months)
     status: active
-    url: https://www.data.gov.uk/dataset/4e5deb54-0485-4cc5-84a3-a72f0d8d3ef3/register-of-charities
+    url: https://www.charitycommissionni.org.uk/charity-search/
     terms_url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "OGL-UK-3.0"
+      name: "Open Government Licence v3.0"
+      url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+      version: "3.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: true}
+      attribution_text: "Contains public sector information licensed under the Open Government Licence v3.0 (Charity Commission for Northern Ireland)."
+      notice_text: "Contains public sector information licensed under the Open Government Licence v3.0."
+      terms_url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-22"
     assessment:
       risk: medium
       commercial: "allowed"
       attribution: "required (OGL statement)"
       summary: >-
-        About 7-8k charities; the OpenDataNI resource currently shows no data, so the source is the commission's CSV
-        export. Trustees dropped or kept as names and roles.
+        8,408 charities (7,009 registered, 1,399 removed) in the owner's export of 2026-12-22 (the charity search's
+        Export button; the OpenDataNI resource shows no data). Kept: number, names, date registered, removed or not,
+        type of governing document, website. Never read: the public address, email, telephone, company number (0 in
+        every row) and financial columns. Owner-supplied until a stable export address turns up.
       verified: false
+    # Built 2026-12-22 on trial: lc_ingest.bulk_batch10 NI_CHARITIES, the owner-supplied bundle in intake/gb-ccni/
+    # (data-downloads' tools/clean_ccni.py). Minted under GB-CCNI. The export's company numbers are all 0, so a
+    # charitable company isn't joined to its Companies House record: it may be listed twice, never merged by guess.
+    pipeline: {stage: trial, job: ingest-gb-ccni, image: ingest-bulk, store: gb-ccni, records_as: gb-ccni,
+               label: Charity Commission for Northern Ireland, refresh: when the owner adds an export,
+               dataset: "Register of charities, Charity Commission for Northern Ireland (charity search export)",
+               attribution: "Contains public sector information licensed under the Open Government Licence v3.0 (Charity Commission for Northern Ireland)."}
 
   - id: gb-find-a-tender
     name: "UK Find a Tender Service and Contracts Finder (OCDS)"
     country: "GB"
     access: open
-    method: both
+    method: api
     licence: "OGL-UK-3.0"
     cadence: daily
     status: active
     url: https://www.find-tender.service.gov.uk/Developer/Documentation
-    terms_url: https://www.find-tender.service.gov.uk/Developer/Documentation
+    terms_url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    licence_record:  # licence pass-through §3.1: the OCDS packages' own license field (OGL v3)
+      id: "OGL-UK-3.0"
+      name: "Open Government Licence v3.0"
+      url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+      version: "3.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: true}
+      attribution_text: "Contains public sector information licensed under the Open Government Licence v3.0 (Cabinet Office, Find a Tender service)."
+      notice_text: "Contains public sector information licensed under the Open Government Licence v3.0."
+      terms_url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+      click_through: false
+      verified_by: "lei-commons (from the OCDS packages' license field)"
+      verified_on: "2026-12-22"
     assessment:
       risk: medium
       commercial: "allowed"
       attribution: "required (OGL statement)"
       summary: >-
-        Public procurement notices naming contracting authorities (councils, schools, academies, NHS bodies) and
-        suppliers, often with Companies House numbers; mainly adds public bodies (estimate tens of thousands).
-        Contacts and sole-trader suppliers dropped.
+        Public procurement notices (OCDS release packages, published by the Cabinet Office under OGL v3) naming
+        contracting authorities and suppliers. Adds public bodies with no other register (councils, NHS bodies,
+        schools, agencies), under their procurement number (PPON). In the owner's sample of 100 notices (890 party
+        entries, 813 parties): 61 kept, 667 already in the directory through Companies House or a charity register,
+        58 suppliers with no register identifier (possibly sole traders), 27 with no identifier. Contracts Finder
+        (a second host) is not read yet.
       verified: false
+    # Built 2026-12-22 on trial: lc_ingest.bulk_batch10 FIND_A_TENDER. Each run reads the notices updated since the
+    # last run and api.backfill_days_per_run days further back, until api.first_day, in pages of 100 (at most
+    # api.max_pages). A party with a Companies House or charity number is skipped (that register's record is the
+    # entity; no guessed merge, Article 4). Contact points and connected persons are never read.
+    pipeline: {stage: trial, job: ingest-gb-fts, image: ingest-bulk, store: gb-find-a-tender,
+               records_as: gb-find-a-tender, label: Find a Tender (UK public bodies), refresh: daily,
+               dataset: "Find a Tender service, OCDS release packages",
+               attribution: "Contains public sector information licensed under the Open Government Licence v3.0 (Cabinet Office, Find a Tender service).",
+               api: {backfill_days_per_run: 7, first_day: "2021-01-01", max_pages: 400}}
 
   - id: gb-govuk-orgs
     name: "GOV.UK organisations (Government Digital Service)"
@@ -2485,19 +2567,46 @@ sources:
     access: open
     method: bulk
     licence: "CC-BY-4.0"
-    cadence: irregular
+    cadence: frozen (retrieved 2017-2019, never updated)
     status: active
     url: https://offeneregister.de/
     terms_url: https://offeneregister.de/
+    licence_record:  # licence pass-through §3.1, from the registry's licence and the owner's approval (2026-12-22)
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: OffeneRegister.de (Open Knowledge Foundation Deutschland and OpenCorporates), a snapshot of the German commercial register retrieved in 2017-2019, licensed under CC BY 4.0; modified by lei-commons."
+      notice_text: null
+      terms_url: "https://offeneregister.de/"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-22"
     assessment:
       risk: high
       commercial: "allowed"
-      attribution: "required (OpenCorporates / OffeneRegister)"
+      attribution: "required (OffeneRegister.de: Open Knowledge Foundation Deutschland and OpenCorporates)"
       summary: >-
-        About 5M German companies including deleted ones, but a one-off snapshot from about 2019 that is no longer
-        updated, taken from a register whose terms limit mass retrieval. The only bulk route to Germany; it would be
-        a frozen layer, clearly dated. Officers kept as names and roles only.
+        5,305,727 register entries (3.06M HRB companies, 1.36M HRA, 0.83M associations, 31k co-operatives, 21k
+        professional partnerships; 2.39M currently registered, 2.91M removed), retrieved by its makers in 2017-2019
+        and never updated: a frozen layer, every record labelled with its retrieval date. The only bulk route to
+        Germany; the register's own terms limit mass retrieval. Sole traders (e.K.), partnerships of people and
+        professional partnerships are dropped; officers are never read. CC BY 4.0 as the registry has it, to
+        confirm against the download page (OpenCorporates' own data is ODbL).
       verified: false
+    # Built 2026-12-22 on trial: lc_ingest.bulk_batch10 GERMANY, the one JSON-lines file fetched once (a fixed key,
+    # so production processes it once and never again). Minted under DE-HR with OffeneRegister's company number
+    # (court code, register and number): a company that moved to another court's register is two records, never a
+    # guessed merge. The download host (daten.offeneregister.de) is an assumption from the file's name.
+    pipeline: {stage: trial, job: ingest-de-or, image: ingest-bulk, store: de-offeneregister,
+               records_as: de-offeneregister, label: OffeneRegister.de (Germany, 2017-2019), refresh: never (frozen),
+               dataset: "OffeneRegister.de: de_companies_ocdata.jsonl (retrieved 2017-2019)",
+               attribution: "Source: OffeneRegister.de (Open Knowledge Foundation Deutschland and OpenCorporates), a snapshot of the German commercial register retrieved in 2017-2019, licensed under CC BY 4.0; modified by lei-commons."}
 
   - id: ru-fns-rsmp
     name: "Russia Federal Tax Service unified register of small and medium enterprises"

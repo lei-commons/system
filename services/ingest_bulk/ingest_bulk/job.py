@@ -76,7 +76,9 @@ def _find_for(profile: Profile, today: date, part=None):
                 url = url(gateway)
             key = f"{profile.key(today)} {name}"
             return key, url, f"{profile.filename}-{profile.key(today)}-{name}{profile.extension}"
-        if profile.locate:  # the register's file moves with each publication: ask its catalogue where it is
+        if profile.plan:  # an API read in slices: the next slice, from the cursor in the store's manifest
+            key, url = profile.plan(gateway, manifest if manifest is not None else {}, today)
+        elif profile.locate:  # the register's file moves with each publication: ask its catalogue where it is
             key, url = profile.locate(gateway)
         else:
             key, url = profile.key(today), profile.url()
