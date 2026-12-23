@@ -12,7 +12,12 @@ from lc_site.actions import OwnerActions
 from lc_site.server import make_server
 
 SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
-REGISTRY = [{"id": "gleif", "name": "GLEIF", "approval": "approved"}, {"id": "us-co-sos", "name": "Colorado"}]
+CC0 = {"id": "CC0-1.0", "name": "CC0 1.0", "url": "https://creativecommons.org/publicdomain/zero/1.0/", "stated": True,
+       "class": "public-domain", "permissions": {"commercial": True, "adaptation": True, "redistribution": True,
+                                                 "share_alike": False, "attribution": False, "indicate_changes": False,
+                                                 "no_endorsement": False},
+       "terms_url": "https://www.gleif.org/en/meta/lei-data-terms-of-use", "verified_by": "owner", "verified_on": "2026-12-20"}
+REGISTRY = [{"id": "gleif", "name": "GLEIF", "approval": "approved", "licence_record": CC0}, {"id": "us-co-sos", "name": "Colorado"}]
 
 
 class Clock:
@@ -25,7 +30,13 @@ class Clock:
 class Backend:
     def __init__(self):
         self.state, self.approvals, self.events, self.runs = {"state": "running", "paused_components": []}, {}, [], []
-        self.edits = {}
+        self.edits, self.licence = {}, {}
+
+    def read_licence_edits(self):
+        return self.licence, 1
+
+    def write_licence_edits(self, overlay, generation):
+        self.licence = overlay
 
     def read_edits(self):
         return self.edits, 1
@@ -177,3 +188,32 @@ def test_registry_changes_are_checked_like_every_action(site):
     assert [(e["subject"], e["decision"]) for e in backend.events] == [("second factor", "rejected")]  # the 000000
     backend.events.clear()
     assert post({"action": "source-hint:us-co-sos", "code": code(), "hint": "x"})[0] == 200  # ...so it still works
+
+
+def test_editing_a_licence_inline(site):
+    """The Licence panel (licence pass-through §3.2, §6.5): its own file, a fresh code, old and new values logged."""
+    post, code, clock, backend, changed, _ = site
+    status, data = post({"action": "licence-edit:gleif", "code": code(), "fields": {
+        "terms_url": "https://www.gleif.org/en/about/open-data/terms", "notice_text": "LEI data: CC0 1.0.", "click_through": False}})
+    assert status == 200 and data["message"].startswith("Saved the licence of GLEIF: notice_text, terms_url.")
+    assert backend.licence["sources"]["gleif"]["fields"] == {"notice_text": "LEI data: CC0 1.0.",
+                                                             "terms_url": "https://www.gleif.org/en/about/open-data/terms"}
+    assert backend.edits == {} and changed == [1]  # the source edits aren't touched; the page is refreshed
+    e = backend.events[-1]
+    assert e["change"] == "licence" and e["old.terms_url"] == '"https://www.gleif.org/en/meta/lei-data-terms-of-use"'
+    assert e["new.notice_text"] == '"LEI data: CC0 1.0."' and e["old.notice_text"] == "null"
+
+
+def test_licence_edits_that_need_a_pull_request_or_break_the_rules_are_refused(site):
+    post, code, clock, backend, changed, _ = site
+    for fields in ({"class": "share-alike"}, {"permissions": {"commercial": False}}, {"url": "http://example.org"},
+                   {"name": "<b>CC0</b>"}, {"click_through": True, "terms_url": None}):
+        status, data = post({"action": "licence-edit:gleif", "code": code(), "fields": fields})
+        assert status == 400 and data["message"].startswith("Nothing saved"), data
+    status, data = post({"action": "licence-edit:us-co-sos", "code": code(), "fields": {"url": "https://x.example"}})
+    assert status == 400 and "no licence record in the registry yet" in data["message"]
+    assert post({"action": "licence-edit:gleif", "code": "000000", "fields": {"verified_by": "counsel"}})[0] == 403
+    assert post({"action": "licence-edit:gleif", "code": code(), "fields": {"verified_by": "counsel"}},
+                fetch_site="cross-site")[0] == 403
+    assert backend.licence == {} and [(e["subject"], e["decision"]) for e in backend.events] == [("second factor", "rejected")]
+    assert post({"action": "licence-edit:gleif", "code": code(), "fields": {"verified_by": "counsel"}})[0] == 200

@@ -147,7 +147,8 @@ class SystemView:
         return {**out, "error": error} if error else out
 
     def sources_page(self) -> dict:
-        """The Data sources page: every source in the registry with the owner's edits, its terms, decisions and actions."""
+        """The Data sources page: every source in the registry with the owner's edits, its terms, decisions and actions,
+        and its licence record with the admin's licence overlay (licence pass-through §3.2)."""
         from lc_core import source_edits
         from lc_core.approvals import registry
 
@@ -157,6 +158,7 @@ class SystemView:
         if not edits_error and not isinstance(edits, dict):
             edits, edits_error = {}, "malformed"
         entries = source_edits.merged(base, edits if not edits_error else {})
+        licences = licence_view(r, base)
         decisions, decisions_error = _try(lambda: r.bucket_json("control", "source-approvals.json") or {}, {})
         statuses = effective_approvals(entries, decisions if not decisions_error else {})
         if decisions_error:  # can't read the owner's decisions: show nothing as approved, as the jobs do
@@ -187,7 +189,8 @@ class SystemView:
                            "approval": statuses[s["id"]], "history": list(reversed(history))[:10],
                            "stage": pipeline.get("stage"), "validity": validity.get(s["id"]),
                            "actions": actions.get(s["id"], []), "owner": s.get("owner") or {},
-                           "editable": editable, "removable": editable and not remove_blocked, "removeBlocked": remove_blocked})
+                           "editable": editable, "removable": editable and not remove_blocked, "removeBlocked": remove_blocked,
+                           "licenceRecord": licences["sources"].get(s["id"])})
         counts = {k: sum(1 for x in rows if x["approval"]["status"] == k) for k in ("approved", "denied", "pending")}
         counts["invalid"] = len(invalid)
         review = sum(1 for x in rows if x["approval"]["status"] == "pending"
@@ -199,7 +202,8 @@ class SystemView:
                 "limits": {"hint": source_edits.HINT_MAX, "summary": source_edits.SUMMARY_MAX, "name": source_edits.NAME_MAX,
                            "text": source_edits.TEXT_MAX},
                 "choices": {"access": source_edits.ACCESS, "method": source_edits.METHOD, "cadence": source_edits.CADENCE,
-                            "risk": source_edits.RISK}}
+                            "risk": source_edits.RISK},
+                "licence": {k: v for k, v in licences.items() if k != "sources"}}
 
     def _feed(self, r) -> list:
         """The newest decisions from the jobs' run objects, today's and yesterday's, newest first."""
@@ -271,7 +275,14 @@ class SystemView:
                 decisions.append({k: event.get(k) for k in ("ts", "actor", "action", "decision", "reason", "amount", "component")}
                                  | {"actor": public_actor(event.get("actor"))})
 
+        # The licence overlay (licence pass-through §3.2): a warning here when it can't be read or doesn't apply.
+        from lc_core.approvals import registry
+
+        licences, licence_error = _try(lambda: licence_view(r, registry(os.environ.get("LC_SOURCES_CONFIG")
+                                                                         or _default_sources_path())))
         return {
+            "licence": {"warnings": (licences or {}).get("warnings") or [], "notCopied": (licences or {}).get("notCopied", 0),
+                        "error": licence_error},
             "collectedAt": self._clock(),
             "control": {"state": (control or {}).get("state"), "pausedComponents": (control or {}).get("paused_components", []),
                         "updatedBy": (control or {}).get("updated_by"), "updatedAt": (control or {}).get("updated_at"),
@@ -307,6 +318,46 @@ class SystemView:
             "agents": [{"role": role, "status": IDLE, "note": "not running: agents are off until the owner switches them on"}
                        for role in AGENT_ROLES],
         }
+
+
+def licence_view(reader, base: list) -> dict:
+    """Every source's licence record with the admin's overlay (licence-edits.json; licence pass-through §3.2), for the
+    Data sources page's Licence panels and the System page's warning. An overlay that can't be read shows the
+    registry's records and turns editing off, so a save can't overwrite edits it couldn't see."""
+    from lc_core import licence, licence_edits
+
+    overlay, error = _try(lambda: reader.bucket_json("control", licence.OVERLAY_NAME))
+    if not error and overlay is not None and not isinstance(overlay, dict):
+        overlay, error = None, "malformed"
+    warnings = [f"licence overlay: unreadable ({error}); the registry's values are used"] if error else []
+    entries = licence.overlay_entries(overlay, warnings)
+    clean = {"sources": {k: {"fields": v} for k, v in entries.items()}}  # each problem reported once, below
+    stored = ((overlay or {}).get("sources") or {}) if isinstance(overlay, dict) else {}
+    sources = {}
+    for s in base:
+        if s.get(licence.KEY) is None:
+            continue
+        sid = s["id"]
+        try:
+            registry_record = licence.validate(s[licence.KEY], sid)
+            effective = licence.effective(sid, base, clean, warnings)
+        except licence.LicenceError as exc:
+            sources[sid] = {"error": str(exc)}
+            continue
+        entry = stored.get(sid) if isinstance(stored.get(sid), dict) else {}
+        sources[sid] = {"registry": registry_record, "effective": effective,
+                        "edited": [k for k in licence.EDITABLE if k in entries.get(sid, {})],
+                        "notCopied": licence.not_copied(sid, base, clean),
+                        "editedBy": entry.get("edited_by"), "editedAt": entry.get("edited_at"),
+                        "history": licence_edits.history(overlay if isinstance(overlay, dict) else {}, sid)}
+    known = {s["id"] for s in base if s.get(licence.KEY) is not None}
+    warnings += [f"licence overlay, source {sid}: the registry gives it no licence record, so its edits are unused"
+                 for sid in sorted(set(entries) - known)]
+    return {"error": error, "warnings": warnings, "editable": not error,
+            "notCopied": sum(len(v.get("notCopied") or []) for v in sources.values()),
+            "fields": list(licence.EDITABLE), "needsPullRequest": list(licence.NEEDS_PR),
+            "limits": {k: v for k, v in licence.limits().items() if k in licence.EDITABLE},
+            "sources": sources}
 
 
 def _default_sources_path():

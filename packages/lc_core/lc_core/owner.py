@@ -12,6 +12,12 @@ lc_core.source_edits) are checked before the code is: a form with a mistake
 answers 400 and leaves the code unused. Their reason is optional (it defaults to
 what changed). The decision log records which fields changed, never their
 values: the values and their history stay in the control bucket.
+
+Edits to a source's licence record (``licence-edit``; lc_core.licence_edits, the
+runtime overlay of licence pass-through §3.2) follow the same steps, in their own
+file (``licence-edits.json``). Their decision-log event also carries each changed
+field's old and new value (design §3.2: who, when, field, old and new value): they
+are the licence terms everything publishes, never personal data.
 """
 
 from __future__ import annotations
@@ -19,8 +25,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from . import source_edits
-from .actions import (EDIT_ACTIONS, RETRY_ACTION, SOURCE_ACTIONS, Refused, apply, catalogue, known, load_test_settings, probe_url,
+from . import licence_edits, source_edits
+from .actions import (EDIT_ACTIONS, LICENCE_ACTION, RETRY_ACTION, SOURCE_ACTIONS, Refused, apply, catalogue, known, load_test_settings, probe_url,
                       source_catalogue)
 from .approvals import decide, effective
 from .validity import state as validity_state
@@ -117,6 +123,14 @@ class GoogleBackend:
     def write_edits(self, edits, generation):
         self._write(source_edits.EDITS_NAME, edits, generation)
 
+    def read_licence_edits(self):
+        """(overlay, generation) of the licence overlay; overlay is None if the file can't be parsed."""
+        data, generation = self._read(licence_edits.EDITS_NAME, {})
+        return (data if isinstance(data, dict) else None), generation
+
+    def write_licence_edits(self, overlay, generation):
+        self._write(licence_edits.EDITS_NAME, overlay, generation)
+
     def run_job(self, job: str, args: list = None, env: dict = None, timeout: str = None) -> str:
         """Start one execution of ``job``; with ``args``, ``env`` or ``timeout``, overridden for this run only
         (the caller needs run.jobs.runWithOverrides on that job)."""
@@ -170,6 +184,14 @@ def _plan_edit(backend, kind: str, name: str, edits: dict, registry: list, data:
     fields = data.get("fields") or {}
     if not isinstance(fields, dict):
         raise source_edits.Invalid("fields must be an object")
+    if kind == LICENCE_ACTION:  # ``edits`` is the licence overlay here
+        new, changed, before, after = licence_edits.edit(edits, registry, name, fields, actor, now)
+        title = next((s.get("name") for s in registry if s.get("id") == name), None) or name
+        values = {f"old.{k}": json.dumps(before[k], ensure_ascii=False) for k in changed} | \
+            {f"new.{k}": json.dumps(after[k], ensure_ascii=False) for k in changed}
+        return new, name, (f"Saved the licence of {title}: {', '.join(changed)}. It is copied to the registry by "
+                           "pull request; until then this edit governs."), \
+            f"licence edited: {', '.join(changed)}", {"fields": ", ".join(changed), **values}
     if kind == "source-add":
         new, sid = source_edits.add(edits, registry, fields, actor, now)
         return new, sid, f"Added {new['sources'][sid]['fields']['name']} ({sid}); it is pending until you approve it.", \
@@ -195,8 +217,11 @@ def _plan_edit(backend, kind: str, name: str, edits: dict, registry: list, data:
 
 def _perform_edit(*, backend, verifier, secret, registry, action, kind, name, reason, code, email, now, trigger, data, log):
     actor = f"owner:{email}"
+    # Licence edits have their own file (the overlay every publisher reads); the others go to the source edits.
+    read, write = ((backend.read_licence_edits, backend.write_licence_edits) if kind == LICENCE_ACTION
+                   else (backend.read_edits, backend.write_edits))
     try:
-        edits, _ = backend.read_edits()
+        edits, _ = read()
     except Exception as exc:
         return Outcome(503, f"Your earlier edits can't be read right now ({type(exc).__name__}), so nothing was changed.")
     if edits is None:
@@ -214,14 +239,15 @@ def _perform_edit(*, backend, verifier, secret, registry, action, kind, name, re
         return Outcome(403, "That code didn't work, or it was already used. Enter the code your app shows now.")
     reason = reason or default_reason
     event = {"ts": now, "actor": actor, "action": action, "subject": f"source {subject}", "trigger": trigger,
-             "reason": reason, "decision": "done", "component": subject, "change": kind.removeprefix("source-")}
+             "reason": reason, "decision": "done", "component": subject,
+             "change": "licence" if kind == LICENCE_ACTION else kind.removeprefix("source-")}
     try:
-        edits, generation = backend.read_edits()  # again, with the generation the write must match
+        edits, generation = read()  # again, with the generation the write must match
         if edits is None:
             raise Conflict("the edits file became unreadable")
         new, subject, message, _, details = _plan_edit(backend, kind, name, edits, registry, data, actor, now)
         event.update(details, subject=f"source {subject}", component=subject)
-        backend.write_edits(new, generation)
+        write(new, generation)
     except source_edits.Invalid as exc:
         event.update(decision="rejected", reason=f"{reason} (refused: {exc})")
         _record(backend, event, log)
