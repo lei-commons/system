@@ -314,3 +314,30 @@ def test_find_a_tender_fetch_follows_the_pages(capsys):
     assert "updatedFrom=2026-12-21T08:00:00&updatedTo=2026-12-22T08:00:00" in gateway.asked[0]
     event = json.loads(capsys.readouterr().out.strip())
     assert event == {"event": "fts-read", "source": "gb-find-a-tender", "count": 2, "parts": 2}
+
+
+def test_poland_fetch_reports_progress_and_the_failed_answers_statuses(capsys, monkeypatch):
+    monkeypatch.setattr("lc_ingest.bulk_batch10._settings", lambda source: {"progress_every": 2})
+    krs_fetch(KrsGateway({1: "P", 3: "S"}, fail={2}), "krs:1:5:", io.BytesIO(), clock=iter(range(100)).__next__)
+    events = [json.loads(x) for x in capsys.readouterr().out.strip().splitlines()]
+    assert [e["event"] for e in events] == ["krs-progress", "krs-progress", "krs-sample"]
+    assert events[0]["count"] == 2 and events[0]["statuses"] == {"500": 1} and events[-1]["records"] == 2
+
+
+def test_poland_fetch_stops_after_failures_in_a_row_and_says_so(capsys):
+    fail = set(range(5, 40))  # the first four answer, then every one fails: stopped at ten in a row, not at the share
+    with pytest.raises(FetchError, match="10 in a row"):
+        krs_fetch(KrsGateway({1: "P"}, fail=fail), "krs:1:200:", io.BytesIO())
+    event = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert event["event"] == "krs-failed" and event["count"] == 14 and event["statuses"] == {"500": 10}
+
+
+def test_poland_fetch_keeps_what_it_has_when_its_time_is_up(capsys, monkeypatch):
+    """Below the job's own limit, which would lose the whole slice and repeat it the next day."""
+    monkeypatch.setattr("lc_ingest.bulk_batch10._settings", lambda source: {"minutes": 1})
+    ticks = iter([0, 0, 20, 40, 61, 61, 61])  # 20 s a number: three asked, then the minute is up
+    out = io.BytesIO()
+    krs_fetch(KrsGateway({1: "P", 2: "P", 3: "P"}), "krs:1:10:", out, clock=ticks.__next__)
+    assert len([x for x in out.getvalue().splitlines() if x.strip()]) == 3
+    event = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert event["stoppedBy"] == "minutes" and event["count"] == 3 and event["notReached"] == 6
