@@ -83,7 +83,7 @@ KRS_EXTRACT = KRS_API + "OdpisAktualny/{number:010d}?rejestr={register}&format=j
 KRS_BULLETIN = KRS_API + "Biuletyn/{day}"
 KRS_REGISTERS = ("P", "S")  # entrepreneurs; associations, foundations and other organisations
 KRS_DEFAULTS = {"numbers_per_run": 1500, "bulletin_numbers": 300, "bulletin_days": 3, "top": 1_250_000,
-                "max_error_share": 0.2}
+                "max_error_share": 0.2, "max_errors_in_a_row": 10, "progress_every": 100, "minutes": 90}
 KRS_COUNTRY = {"POLSKA": "PL"}
 # Section 6's parts that name a winding-up, first match wins; their keys are matched by these stems
 KRS_PROCEDURES = (("upadlosc", "Upadłość"), ("likwidac", "W likwidacji"), ("rozwiazan", "Rozwiązanie"),
@@ -125,12 +125,17 @@ def _krs_numbers(value) -> list:
 def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
     """Ask each number of the slice and of the bulletins, in register P and then S, writing each extract found as one
     JSON line. A number in neither register is counted as missing. One failed answer is counted and the run goes
-    on; more than ``max_error_share`` of them fails the run (it is then fetched again by the runner)."""
+    on; more than ``max_error_share`` of them, or ``max_errors_in_a_row`` in a row, fails the run (it is then fetched
+    again by the runner). Every ``progress_every`` numbers a ``krs-progress`` event gives the counts so far (with the
+    failed answers' HTTP statuses), so a slow run shows why. After ``minutes`` the run stops asking and keeps what it
+    has (below the job's own time limit, which would lose the whole slice and repeat it): the numbers it didn't reach
+    are asked again in the next pass, and the event says how many."""
     cfg = {**KRS_DEFAULTS, **_settings("pl-krs")}
     _, start, end, days = url.split(":", 3)
     numbers = list(range(int(start), int(end)))
     seen = set(numbers)
     stats = Counter()
+    statuses = Counter()
     began = clock()
     bulletin = []
     for day in [d for d in days.split(",") if d]:
@@ -147,8 +152,28 @@ def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
     out.write(b"\n")  # never an empty file (the run's file check refuses one), even if no number is found
     written = 1
     found_count = 0
+    in_a_row = 0
+    asked = 0
+    budget = float(cfg["minutes"]) * 60
+
+    def counts(event: str, **extra) -> dict:
+        seconds = max(clock() - began, 1e-9)
+        per_number = seconds / max(asked, 1)
+        return {"event": event, "source": "pl-krs", "count": asked, "records": found_count, "seconds": round(seconds),
+                "total": top_seen, "statuses": {str(k): v for k, v in sorted(statuses.items())},
+                "days": round(per_number * max(int(cfg["top"]), top_seen) / 86400, 1),
+                "reason": (f"P {stats['found in P']}, S {stats['found in S']}, missing {stats['missing']}, errors "
+                           f"{stats['errors']}, requests {stats['requests']}, bulletin numbers "
+                           f"{stats['bulletin listed']} (asked {stats['bulletin asked']}); days: a full pass at this "
+                           "run's pace"), **extra}
+
     for number in numbers:
+        if clock() - began > budget:
+            _event(counts("krs-sample", slice=len(numbers), notReached=len(numbers) - asked, stoppedBy="minutes"))
+            return written
+        asked += 1
         found = None
+        failed = False
         for register in KRS_REGISTERS:
             stats["requests"] += 1
             try:
@@ -159,6 +184,8 @@ def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
                 if exc.status in (400, 404):
                     continue  # not in this register
                 stats["errors"] += 1
+                statuses[exc.status or "connection"] += 1
+                failed = True
                 break
             if isinstance(answer, dict) and isinstance(answer.get("odpis"), dict):
                 found = answer
@@ -166,22 +193,19 @@ def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
                 break
         else:
             stats["missing"] += 1
+        in_a_row = in_a_row + 1 if failed else 0
         if found is not None:
             found_count += 1
             line = (json.dumps(found, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
             out.write(line)
             written += len(line)
-        if stats["errors"] > max(10, float(cfg["max_error_share"]) * len(numbers)):
-            raise FetchError(f"KRS: {stats['errors']} failed answers in {len(numbers)} numbers")
-    seconds = max(clock() - began, 1e-9)
-    asked = max(len(numbers), 1)
-    per_number = seconds / asked
-    _event({"event": "krs-sample", "source": "pl-krs", "count": len(numbers), "records": found_count,
-            "seconds": round(seconds), "total": top_seen,
-            "days": round(per_number * max(int(cfg["top"]), top_seen) / 86400, 1),
-            "reason": (f"P {stats['found in P']}, S {stats['found in S']}, missing {stats['missing']}, errors "
-                       f"{stats['errors']}, requests {stats['requests']}, bulletin numbers {stats['bulletin listed']} "
-                       f"(asked {stats['bulletin asked']}); days: a full pass at this run's pace")})
+        if in_a_row >= int(cfg["max_errors_in_a_row"]) or \
+                stats["errors"] > max(10, float(cfg["max_error_share"]) * len(numbers)):
+            _event(counts("krs-failed", slice=len(numbers)))
+            raise FetchError(f"KRS: {stats['errors']} failed answers ({in_a_row} in a row) in {asked} numbers")
+        if asked % int(cfg["progress_every"]) == 0:
+            _event(counts("krs-progress", slice=len(numbers)))
+    _event(counts("krs-sample", slice=len(numbers)))
     return written
 
 
