@@ -1045,12 +1045,15 @@ sources:
         holds. A monthly ZIP of six CSVs (about 3M enterprises, 1.27M of them individual enterprises and
         partnerships, which are people and are dropped).
       verified: false
-    # Built 2026-12-22 on trial: lc_ingest.bulk_batch9 QUEBEC, the ZIP found through Données Québec's CKAN catalogue.
+    # Built 2026-12-22 on trial: lc_ingest.bulk_batch9 QUEBEC. Owner-supplied since 2026-12-23: the ZIP isn't on
+    # Données Québec but behind an agree-before-download page on the Registraire's own site (the first trial run,
+    # 2026-12-22), so the owner accepts the terms and downloads it, and data-downloads' tools/clean_qc.py cleans it
+    # into the bundle in intake/ca-qc-req/ (no individual enterprises, partnerships or groups of persons).
     # Minted under CA-QC-NEQ (no GLEIF code for the register is confirmed in the repository; add it before promotion
     # if one is). A federal or other province's company registered in Québec is also in its home register (ca-ised,
     # ...) under that register's number: two records, never a guessed merge.
     pipeline: {stage: trial, job: ingest-qc, image: ingest-bulk, store: ca-qc-req, records_as: ca-qc-req,
-               label: Registraire des entreprises (Québec), refresh: monthly,
+               label: Registraire des entreprises (Québec), refresh: when the owner adds a download,
                dataset: "Registre des entreprises, open data (Données Québec)",
                attribution: "Source: Registraire des entreprises du Québec, open data (Données Québec), licensed under CC BY-NC-SA 4.0; modified by lei-commons."}
 
@@ -2065,11 +2068,13 @@ sources:
         person's business), general and limited partnerships and family homes are people and are dropped, and so
         are Lithuanian legal persons' branches.
       verified: false
-    # Built 2026-12-22 on trial: lc_ingest.bulk_batch9 LITHUANIA, both files found daily on the open-data page.
-    # Minted under LT-JAR (no GLEIF code for the register is confirmed in the repository). The foreign legal
+    # Built 2026-12-22 on trial: lc_ingest.bulk_batch9 LITHUANIA. Owner-supplied since 2026-12-23: the site answered
+    # the daily job's download with 403 (2026-12-22), so the owner downloads the registered and deregistered files
+    # by hand and data-downloads' tools/clean_lt.py cleans them into the bundle in intake/lt-jar/ (no individual
+    # enterprises, partnerships or family homes). Minted under LT-JAR (no GLEIF code for the register is confirmed in the repository). The foreign legal
     # entities' branches file (the page's third row) wasn't sampled; the registered file already lists them.
     pipeline: {stage: trial, job: ingest-lt, image: ingest-bulk, store: lt-jar, records_as: lt-jar,
-               label: Register of Legal Entities (Lithuania), refresh: daily,
+               label: Register of Legal Entities (Lithuania), refresh: when the owner adds a download,
                dataset: "Juridinių asmenų registras, raw data (Registrų centras)",
                attribution: "Source: State Enterprise Centre of Registers (Registrų centras), Register of Legal Entities open data, licensed under CC BY 4.0; modified by lei-commons."}
 

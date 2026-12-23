@@ -2,16 +2,15 @@
 The files here are synthetic, in the layouts of the samples the owner downloaded."""
 
 import io
+import tarfile
 import zipfile
-from datetime import date
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from lc_core.directory_id import mint
 from lc_core.status import default
-from lc_ingest.bulk_batch9 import (CO_URL, COLOMBIA, LITHUANIA, MOLDOVA, QUEBEC, co_check_digit, lt_link,
-                                   md_locate, qc_locate)
+from lc_ingest.bulk_batch9 import CO_URL, COLOMBIA, LITHUANIA, MOLDOVA, QUEBEC, co_check_digit, md_locate
 from lc_ingest.gleif import Skip
 from lc_ingest.profiles import PROFILES
 
@@ -37,69 +36,51 @@ def test_the_four_profiles_are_registered():
         assert PROFILES[source] is profile
 
 
+def bundle(files: dict) -> bytes:
+    """An owner-supplied bundle (data-downloads' copy workflow): a gzipped tar of the source's folder."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        for name, text in files.items():
+            data = text.encode("utf-8")
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+def test_lithuania_and_quebec_read_the_owner_supplied_intake():
+    """The registers' sites refused the daily job (Lithuania: 403) or put the file behind an agree-before-download
+    page (Québec), 2026-12-22: both read the bundle data-downloads copies to intake/<source>/."""
+    for profile in (LITHUANIA, QUEBEC):
+        assert profile.extension == ".tar.gz" and profile.file_url == "" and profile.tidy is not None
+        assert profile.fetch is not None and profile.locate is not None
+
+
 # ---- Lithuania ----
 
-class Page:
-    """A gateway serving one HTML page."""
-
-    def __init__(self, html):
-        self.html, self.asked = html, []
-
-    def open(self, target):
-        self.asked.append(target)
-        resp = io.BytesIO(self.html.encode("utf-8"))
-
-        class Conn:
-            def close(self):
-                pass
-        return Conn(), resp
-
-
-LT_HTML = """<html><body>
-<a href="/aduomenys/?byla=JAR_IREGISTRUOTI.csv">CSV</a> <a href="/aduomenys/?byla=JAR_IREGISTRUOTI.xlsx">XLS</a>
-<a href="https://www.registrucentras.lt/aduomenys/?byla=JAR_ISREGISTRUOTI.csv&amp;x=1">CSV</a>
-</body></html>"""
-
-
-def test_lithuania_finds_each_csv_on_the_page_and_runs_daily():
-    page = Page(LT_HTML)
-    assert lt_link("JAR_IREGISTRUOTI")(page) == "https://www.registrucentras.lt/aduomenys/?byla=JAR_IREGISTRUOTI.csv"
-    assert lt_link("JAR_ISREGISTRUOTI")(page) == \
-        "https://www.registrucentras.lt/aduomenys/?byla=JAR_ISREGISTRUOTI.csv&x=1"
-    assert [name for name, _ in LITHUANIA.parts] == ["registered", "deregistered"]
-    assert LITHUANIA.key(date(2026, 12, 22)) == "2026-12-22"
-
-
-def test_lithuania_refuses_a_missing_link_or_another_host():
-    with pytest.raises(ValueError, match="expected one CSV link"):
-        lt_link("JAR_IREGISTRUOTI")(Page("<a href='/other.csv'>x</a>"))
-    with pytest.raises(ValueError, match="unexpected host"):
-        lt_link("JAR_IREGISTRUOTI")(Page("<a href='https://elsewhere.example/JAR_IREGISTRUOTI.csv'>x</a>"))
-
-
+LT_HEAD = "number,name,form_code,form,status,registered,deregistered,address\n"
 LT_REG = (
-    "ja_kodas|ja_pavadinimas|adresas|ja_reg_data|form_kodas|form_pavadinimas|stat_kodas|stat_pavadinimas|"
-    "stat_data_nuo|formavimo_data\n"
-    '110003978|"Uždaroji akcinė bendrovė ""Pavyzdys"""|Vilnius, S. Stanevičiaus g. 95, LT-07114|1991-04-25|310|'
-    "Uždaroji akcinė bendrovė|0|Teisinis stat neįregistruotas|2025-03-04|2026-12-22\n"
-    "300000001|Jono Jonaičio IĮ|Kaunas, Laisvės al. 1, LT-44001|2005-01-01|810|Individuali įmonė|0|"
-    "Teisinis stat neįregistruotas|2005-01-01|2026-12-22\n"
-    "300000002|UAB Pavyzdys filialas|Klaipėda, Turgaus g. 1, LT-91001|2010-01-01|311|UAB filialas|0|"
-    "Teisinis stat neįregistruotas|2010-01-01|2026-12-22\n"
-    "300000003|Foreign GmbH filialas|Vilnius, Gedimino pr. 1, LT-01103|2015-01-01|490|"
-    "Užsienio juridinio asmens filialas|7|Likviduojamas|2020-01-01|2026-12-22\n"
+    '110003978,"Uždaroji akcinė bendrovė ""Pavyzdys""",310,Uždaroji akcinė bendrovė,Teisinis stat neįregistruotas,'
+    '1991-04-25,,"Vilnius, S. Stanevičiaus g. 95, LT-07114"\n'
+    '300000002,UAB Pavyzdys filialas,311,UAB filialas,Teisinis stat neįregistruotas,2010-01-01,,'
+    '"Klaipėda, Turgaus g. 1, LT-91001"\n'
+    '300000003,Foreign GmbH filialas,490,Užsienio juridinio asmens filialas,Likviduojamas,2015-01-01,,'
+    '"Vilnius, Gedimino pr. 1, LT-01103"\n'
 )
 LT_DEREG = (
-    "ja_kodas|ja_pavadinimas|adresas|ja_reg_data|form_kodas|form_pavadinimas|isreg_data|formavimo_data\n"
-    "110000291|Bendra įmonė STT Inc.|Vilnius|1991-03-11|310|Uždaroji akcinė bendrovė|2002-03-22|2026-12-22\n"
-    "110000999|Nauja forma|Vilnius|1991-03-11|990|Nauja forma|2002-03-22|2026-12-22\n"
+    "110000291,Bendra įmonė STT Inc.,310,Uždaroji akcinė bendrovė,,1991-03-11,2002-03-22,Vilnius\n"
+    "110000999,Nauja forma,990,Nauja forma,,1991-03-11,2002-03-22,Vilnius\n"
 )
+
+
+def lt_bundle(rows: str) -> bytes:
+    return bundle({"lt/manifest.csv": "path,rows,original_file,original_sha256\n",
+                   "lt/register/2026-12-22/entities-01.csv": LT_HEAD + rows})
 
 
 def test_lithuania_records():
-    kept, why = mapped(LITHUANIA, LT_REG.encode("utf-8"))
-    assert why == ["an individual enterprise, partnership or family home (people)",
-                   "a branch or representative office of a Lithuanian legal person (part of its parent)"]
+    kept, why = mapped(LITHUANIA, lt_bundle(LT_REG))
+    assert why == ["a branch or representative office of a Lithuanian legal person (part of its parent)"]
     company, foreign = kept
     assert company["directoryId"] == mint("LT", "LT-JAR", "110003978")
     assert company["legalName"] == 'Uždaroji akcinė bendrovė "Pavyzdys"' and company["legalJurisdiction"] == "LT"
@@ -110,11 +91,19 @@ def test_lithuania_records():
     # A foreign legal person's branch: no Lithuanian jurisdiction, and its registration is not an incorporation.
     assert "legalJurisdiction" not in foreign and "incorporationDate" not in foreign
     assert category("lt-jar", foreign["legalStatus"]) == "in-liquidation"
-    gone, why = mapped(LITHUANIA, LT_DEREG.encode("utf-8"))
+    gone, why = mapped(LITHUANIA, lt_bundle(LT_DEREG))
     assert why == ["legal form not reviewed: 990"]
     assert gone[0]["legalStatus"] == "Išregistruotas" and gone[0]["dissolutionDate"] == "2002-03-22"
     assert gone[0]["legalAddress"] == {"city": "Vilnius", "country": "LT"}
     assert category("lt-jar", gone[0]["legalStatus"]) == "dissolved"
+    # People's businesses are never in the bundle (data-downloads' clean_lt.py); one that got in is still skipped.
+    people, why = mapped(LITHUANIA, lt_bundle("300000001,Jono Jonaičio IĮ,810,Individuali įmonė,,2005-01-01,,Kaunas\n"))
+    assert people == [] and why == ["an individual enterprise, partnership or family home (people)"]
+
+
+def test_lithuania_names_missing_columns_never_values():
+    with pytest.raises(ValueError, match="missing columns"):
+        list(LITHUANIA.read(io.BytesIO(bundle({"lt/register/2026-12-22/entities-01.csv": "number,name\n1,x\n"}))))
 
 
 # ---- Moldova ----
@@ -194,52 +183,27 @@ def test_moldova_takes_the_newest_workbook():
 
 # ---- Québec ----
 
-def qc_zip(entreprises, names) -> bytes:
-    ent_head = ("NEQ,IND_FAIL,DAT_IMMAT,COD_REGIM_JURI,COD_INTVAL_EMPLO_QUE,DAT_CESS_PREVU,COD_STAT_IMMAT,COD_FORME_JURI,"
-                "DAT_STAT_IMMAT,COD_REGIM_JURI_CONSTI,DAT_DEPO_DECLR,AN_DECL,AN_PROD,DAT_LIMIT_PROD,AN_PROD_PRE,"
-                "DAT_LIMIT_PROD_PRE,DAT_MAJ_INDEX_NOM,COD_ACT_ECON_CAE,NO_ACT_ECON_ASSUJ,DESC_ACT_ECON_ASSUJ,"
-                "COD_ACT_ECON_CAE2,NO_ACT_ECON_ASSUJ2,DESC_ACT_ECON_ASSUJ2,NOM_LOCLT_CONSTI,DAT_CONSTI,"
-                "IND_CONVEN_UNMN_ACTNR,IND_RET_TOUT_POUVR,IND_LIMIT_RESP,DAT_DEB_RESP,DAT_FIN_RESP,OBJET_SOC,"
-                "NO_MTR_VOLONT,ADR_DOMCL_ADR_DISP,ADR_DOMCL_LIGN1_ADR,ADR_DOMCL_LIGN2_ADR,ADR_DOMCL_LIGN3_ADR,"
-                "ADR_DOMCL_LIGN4_ADR\n")
-    rows = []
-    for neq, fail, regime, status, form, status_date, consti, disp, l1, l2, l4 in entreprises:
-        rows.append(f"{neq},{fail},2000-01-01,{regime},N,,{status},{form},{status_date},,,,,,,,,,,,,,,,{consti},"
-                    f",,,,,,,{disp},\"{l1}\",\"{l2}\",,{l4}\n")
-    nom = "NEQ,NOM_ASSUJ,NOM_ASSUJ_LANG_ETRNG,STAT_NOM,TYP_NOM_ASSUJ,DAT_INIT_NOM_ASSUJ,DAT_FIN_NOM_ASSUJ\n" + "".join(
-        ",".join(n) + "\n" for n in names)
-    dom = ("TYP_DOM_VAL,COD_DOM_VAL,VAL_DOM_FRAN\nFORM_JURI,CIE,Société par actions ou compagnie\n"
-           "FORM_JURI,IND,Entreprise individuelle\nSTAT_IMMAT,IM,Immatriculée\nSTAT_IMMAT,RO,Radiée d'office\n"
-           "STAT_IMMAT,RD,Radiée sur demande\nREGIM_JURI,024,QUÉBEC : Loi sur les sociétés par actions (RLRQ, C. S-31.1)\n"
-           "REGIM_JURI,104,\"CANADA: Loi canadienne sur les sociétés par actions, L.R.C. (1985), c. C-44\"\n")
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w") as z:
-        z.writestr("Entreprise.csv", "﻿" + ent_head + "".join(rows))
-        z.writestr("Nom.csv", "﻿" + nom)
-        z.writestr("DomaineValeur.csv", "﻿" + dom)
-        z.writestr("Etablissements.csv", "﻿NEQ\n")
-    return out.getvalue()
-
-
-QC = qc_zip(
-    [("1140030355", "", "024", "IM", "CIE", "1997-07-17", "1994-01-05", "N", "2707, CAZENEUVE",
-      "SAINT-LAURENT (QUÉBEC)", "H4R1Z7"),
-     ("2240000001", "", "", "IM", "IND", "", "", "N", "1 rue Privée", "Montréal (Québec)", "H1H1H1"),
-     ("1140000002", "O", "104", "RD", "CIE", "2015-05-05", "1980-01-01", "O", "", "", ""),
-     ("1140000003", "", "024", "RO", "CIE", "2012-03-03", "1990-01-01", "N", "1 rue", "Québec", "G1G 1G1")],
-    [("1140030355", "9000-0019 QUÉBEC INC.", "", "A", "M", "1994-01-06", "2001-01-01"),
-     ("1140030355", "EXEMPLE INC.", "EXAMPLE INC.", "V", "M", "2001-01-01", ""),
-     ("1140030355", "BOUTIQUE EXEMPLE", "", "V", "A", "2005-01-01", ""),
-     ("1140000002", "FEDERAL LTD", "", "V", "N", "1980-01-01", ""),
-     ("1140000003", "ANCIENNE INC.", "", "A", "M", "1990-01-01", "2012-03-03"),
-     ("2240000001", "JEAN TREMBLAY", "", "V", "N", "2000-01-01", "")])
+QC_HEAD = ("neq,form,form_text,status,status_text,bankrupt,regime,constituted,status_date,name,other_names,"
+           "line1,line2,line3,line4\n")
+QC = bundle({"qc/manifest.csv": "path,rows,original_file,original_sha256\n",
+             "qc/register/2026-12-15/entities-01.csv": QC_HEAD
+             + "1140000002,CIE,Société par actions ou compagnie,RD,Radiée sur demande,O,CANADA,1980-01-01,2015-05-05,"
+               "FEDERAL LTD,,,,,\n"
+             + "1140000003,CIE,Société par actions ou compagnie,RO,Radiée d'office,,QUÉBEC,1990-01-01,2012-03-03,"
+               "ANCIENNE INC.,,1 rue,Québec,,G1G 1G1\n"
+             + "1140030355,CIE,Société par actions ou compagnie,IM,Immatriculée,,QUÉBEC,1994-01-05,1997-07-17,"
+               "EXEMPLE INC.,BOUTIQUE EXEMPLE|EXAMPLE INC.,\"2707, CAZENEUVE\",SAINT-LAURENT (QUÉBEC),,H4R1Z7\n"
+             + "1160000001,CIE,Société par actions ou compagnie,AI,,,QUÉBEC,,,FUTURE INC.,,,,,\n"
+             + "2240000001,IND,Entreprise individuelle,IM,Immatriculée,,,,,JEAN TREMBLAY,,1 rue Privée,,,\n"})
 
 
 def test_quebec_records_and_people_never_read():
     kept, why = mapped(QUEBEC, QC)
-    assert why == ["an individual enterprise, partnership or group of persons (people)"]
+    # People's businesses are never in the bundle (data-downloads' clean_qc.py); one that got in is still skipped.
+    assert why == ["a notice of intention to constitute (not yet constituted)",
+                   "an individual enterprise, partnership or group of persons (people)"]
     assert "TREMBLAY" not in repr(kept) and "Privée" not in repr(kept)
-    company, federal, gone = kept
+    federal, gone, company = kept
     assert company["directoryId"] == mint("CA", "CA-QC-NEQ", "1140030355")
     assert company["legalName"] == "EXEMPLE INC." and company["otherNames"] == ["BOUTIQUE EXEMPLE", "EXAMPLE INC."]
     assert company["legalForm"] == "Société par actions ou compagnie" and company["legalJurisdiction"] == "CA-QC"
@@ -255,12 +219,11 @@ def test_quebec_records_and_people_never_read():
     assert category("ca-qc-req", gone["legalStatus"]) == "struck-off"
 
 
-def test_quebec_locates_its_zip():
-    key, url = qc_locate(Catalogue([
-        {"name": "Guide", "format": "PDF", "url": "https://www.donneesquebec.ca/recherche/dataset/x/resource/g/download/guide.pdf"},
-        {"name": "Jeu de données", "format": "ZIP", "last_modified": "2026-12-15T23:40:00",
-         "url": "https://www.donneesquebec.ca/recherche/dataset/x/resource/z/download/jeudonnees.zip"}]))
-    assert key == "2026-12-15" and url.endswith("/jeudonnees.zip")
+def test_quebec_jurisdiction_from_the_regimes_place():
+    from lc_ingest.bulk_batch9 import qc_jurisdiction
+    assert qc_jurisdiction("QUÉBEC") == "CA-QC" and qc_jurisdiction("TERRE-NEUVE ET LABRADOR") == "CA-NL"
+    assert qc_jurisdiction("CANADA: Loi canadienne sur les sociétés par actions") == "CA"
+    assert qc_jurisdiction("Autre loi étrangère") is None and qc_jurisdiction("") is None
 
 
 # ---- Colombia ----
