@@ -24,6 +24,22 @@ The record is checked when read, so a wrong one stops a build before anything is
 Traceback (most recent call last):
 ...
 lc_core.licence.LicenceError: licence CC0-1.0: class non-commercial forbids commercial use, but permissions.commercial is true
+
+**The admin's overlay** (design §3.2, owner decision 5). An admin may correct a source's licence URL and
+statements on the Data sources page without a pull request. Those edits are kept in ``licence-edits.json`` in
+the control bucket (lc_core.licence_edits writes it, with a fresh authenticator code, and logs every edit) and
+laid over the registry's record by ``effective``, which the snapshot, DeDi, the site and the API read. Only
+the fields in ``EDITABLE`` can be changed this way; ``class`` and ``permissions`` (and ``id`` and ``stated``)
+change what users may do, so they need a pull request. An overlay that can't be read, or a source's edits that
+don't make a valid record, never stop a build: the registry's values are used and a warning is reported.
+
+>>> overlay = {"sources": {"gleif": {"fields": {"verified_by": "owner", "class": "share-alike"}}}}
+>>> warnings = []
+>>> rec = effective("gleif", overlay=overlay, warnings=warnings)
+>>> rec["verified_by"], rec["class"]
+('owner', 'public-domain')
+>>> warnings
+['licence overlay, source gleif: ignored class (it needs a pull request)']
 """
 
 from __future__ import annotations
@@ -46,8 +62,16 @@ PROVIDER_LABEL = "Licence terms as per the data source provider"
 _TEXTS = {"id": 64, "name": 200, "version": 32, "label": 200, "basis": 600, "attribution_text": 600,
           "notice_text": 600, "verified_by": 100}
 _URLS = ("url", "terms_url")
+URL_MAX = 500
 _FIELDS = set(_TEXTS) | set(_URLS) | {"stated", "class", "permissions", "click_through", "verified_on"}
 _HTML = re.compile(r"[<>]")
+_URL_BAD = re.compile(r"[\s<>\"'`\\]")
+
+# The admin's overlay (design §3.2): what an admin may change on the Data sources page, and what needs a pull request.
+OVERLAY_NAME = "licence-edits.json"
+EDITABLE = ("url", "name", "version", "label", "basis", "attribution_text", "notice_text", "terms_url", "click_through",
+            "verified_by", "verified_on")
+NEEDS_PR = ("id", "stated", "class", "permissions")
 
 
 class LicenceError(ValueError):
@@ -57,6 +81,15 @@ class LicenceError(ValueError):
 def classes() -> tuple:
     """The six licence classes, in the order the licence-type filter lists them."""
     return CLASSES
+
+
+def limits() -> dict:
+    """{field: the most characters it may hold}, for the texts and the URLs (an editor's counters).
+
+    >>> limits()["basis"], limits()["url"]
+    (600, 500)
+    """
+    return {**_TEXTS, **{k: URL_MAX for k in _URLS}}
 
 
 def permissions_for(licence_class: str) -> dict:
@@ -133,8 +166,8 @@ def validate(record, source_id: str = "") -> dict:
     for field in _URLS:
         value = record.get(field)
         if value is not None and (not isinstance(value, str) or not value.startswith("https://")
-                                  or any(c.isspace() for c in value) or len(value) > 500):
-            fail(f"{field} must be an https address")
+                                  or len(value) <= len("https://") or _URL_BAD.search(value) or len(value) > URL_MAX):
+            fail(f"{field} must be an https address (up to {URL_MAX} characters, no spaces, quotes or <>)")
         out[field] = value
     if not out["id"]:
         fail("id is required")
@@ -228,3 +261,124 @@ def records(path=None) -> dict:
             raise LicenceError(f"source {source['id']}: a built source needs a {KEY} (licence pass-through §3.1)")
         out[source["id"]] = validate(source[KEY], source["id"])
     return out
+
+
+# ---- the admin's overlay (design §3.2) ----
+
+def _registry(registry) -> list:
+    """The registry's sources: a list of source entries as given, or read from a path (None: the default)."""
+    return list(registry) if isinstance(registry, (list, tuple)) else _sources(registry)
+
+
+def _warn(warnings, message):
+    if warnings is not None:
+        warnings.append(message)
+
+
+def overlay_entries(overlay, warnings=None) -> dict:
+    """{source id: {field: value}} as stored in the overlay; {} for none. A malformed overlay, or a malformed entry,
+    counts as none, with a warning, so it never stops a reader."""
+    if overlay is None:
+        return {}
+    sources = overlay.get("sources", {}) if isinstance(overlay, dict) else None
+    if not isinstance(sources, dict):
+        _warn(warnings, "licence overlay: unreadable (not the expected shape); the registry's values are used")
+        return {}
+    out = {}
+    for sid, entry in sources.items():
+        fields = entry.get("fields") if isinstance(entry, dict) else None
+        if not isinstance(fields, dict):
+            _warn(warnings, f"licence overlay, source {sid}: unreadable entry; the registry's values are used")
+            continue
+        out[sid] = fields
+    return out
+
+
+def overlaid(base: dict, fields: dict, source_id: str = "") -> dict:
+    """The registry's record ``base`` (as the registry gives it) with an admin's ``fields`` laid over it, checked.
+    Raises LicenceError if a field isn't one an admin may edit, or the result isn't a valid record."""
+    needs_pr = sorted(set(fields) & set(NEEDS_PR))
+    if needs_pr:
+        raise LicenceError(f"source {source_id}: {', '.join(needs_pr)} can't be changed here: changing them changes "
+                           "what users may do, so they need a pull request")
+    unknown = sorted(set(fields) - set(EDITABLE))
+    if unknown:
+        raise LicenceError(f"source {source_id}: unknown licence field(s) {', '.join(unknown)}")
+    return validate({**base, **fields}, source_id)
+
+
+def _applied(source_id: str, base: dict, fields: dict, warnings):
+    """(record, applied) for one source's overlay fields: the registry's checked record if they don't apply."""
+    ignored = sorted(k for k in fields if k not in EDITABLE)
+    if ignored:
+        why = "it needs a pull request" if set(ignored) <= set(NEEDS_PR) else "not editable"
+        _warn(warnings, f"licence overlay, source {source_id}: ignored {', '.join(ignored)} ({why})")
+    usable = {k: v for k, v in fields.items() if k in EDITABLE}
+    try:
+        return overlaid(base, usable, source_id), bool(usable)
+    except LicenceError as exc:
+        _warn(warnings, f"licence overlay, source {source_id}: {str(exc).removeprefix(f'source {source_id}: ')}; "
+                        "the registry's values are used")
+        return validate(base, source_id), False
+
+
+def effective(source_id: str, registry=None, overlay=None, warnings=None):
+    """A source's licence record as everything should show it: the registry's record with the admin's overlay laid
+    over it. None if the registry gives the source no record.
+
+    ``registry`` is the list of the registry's source entries (or a path to sources.yaml; None reads the default),
+    ``overlay`` the parsed ``licence-edits.json`` (None if there is none). It never raises because of the overlay:
+    fields that need a pull request are ignored, and edits that don't make a valid record are dropped for that
+    source (its registry record is used); each is reported in ``warnings`` (a list, appended to) when one is given.
+    The registry's own record is checked as ``record`` checks it, and raises LicenceError if it is wrong.
+    """
+    source = next((s for s in _registry(registry) if s.get("id") == source_id), None)
+    if not source or source.get(KEY) is None:
+        return None
+    fields = overlay_entries(overlay, warnings).get(source_id)
+    if not fields:
+        return validate(source[KEY], source_id)
+    return _applied(source_id, source[KEY], fields, warnings)[0]
+
+
+def effective_records(registry=None, overlay=None) -> tuple:
+    """({source id: effective record}, warnings) for every source the registry gives a record. Like ``effective``,
+    it never raises because of the overlay; edits for a source with no registry record are reported, unused."""
+    sources, warnings = _registry(registry), []
+    entries = overlay_entries(overlay, warnings)
+    with_record = {s.get("id") for s in sources if s.get(KEY) is not None}
+    for sid in sorted(set(entries) - with_record):
+        warnings.append(f"licence overlay, source {sid}: the registry gives it no licence record, so its edits are unused")
+    out = {}
+    for source in sources:
+        if source.get(KEY) is not None:
+            fields = entries.get(source["id"])
+            out[source["id"]] = (_applied(source["id"], source[KEY], fields, warnings)[0] if fields
+                                 else validate(source[KEY], source["id"]))
+    return out, warnings
+
+
+def not_copied(source_id: str, registry=None, overlay=None) -> list:
+    """The overlay's fields for a source that still differ from the registry: edits not yet copied to sources.yaml by
+    a pull request. Once a pull request copies an edit, the two agree and it stops counting. Edits that aren't
+    applied (they need a pull request, or don't make a valid record) are left out."""
+    source = next((s for s in _registry(registry) if s.get("id") == source_id), None)
+    fields = overlay_entries(overlay).get(source_id) or {}
+    if not source or source.get(KEY) is None or not fields:
+        return []
+    base = validate(source[KEY], source_id)
+    merged, applied = _applied(source_id, source[KEY], fields, None)
+    return [k for k in EDITABLE if applied and k in fields and merged[k] != base[k]]
+
+
+def load_overlay(fetch) -> tuple:
+    """(overlay, warnings) from ``fetch()``, which returns the parsed overlay or None if there is none, and may raise.
+    An overlay that can't be read, or isn't a JSON object, is reported and used as none: it never stops a build.
+    (Problems inside it are reported by ``effective`` and ``effective_records``.)"""
+    try:
+        overlay = fetch()
+    except Exception as exc:  # the overlay never blocks a build (design §3.2)
+        return None, [f"licence overlay: unreadable ({type(exc).__name__}); the registry's values are used"]
+    if overlay is None or isinstance(overlay, dict):
+        return overlay, []
+    return None, ["licence overlay: unreadable (not the expected shape); the registry's values are used"]

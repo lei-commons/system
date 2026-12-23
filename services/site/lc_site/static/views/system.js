@@ -263,6 +263,16 @@ function actions(d, reload) {
     h("div", { class: "action-group" }, h("div", { class: "action-label" }, "Tools"), actionBar([], reload, undefined, toolButtons(reload))));
 }
 
+// The admin's licence overlay (licence-edits.json, licence pass-through §3.2): it never blocks a build, so when it
+// can't be read, or an edit doesn't apply, the registry's values are used and this says so.
+function licenceWarning(l) {
+  if (!l || (!l.error && !(l.warnings || []).length)) return null;
+  const items = l.error ? [`The licence overlay couldn't be checked (${l.error}).`] : l.warnings;
+  return h("div", { class: "held" }, h("strong", {}, "Licence overlay: "),
+    "the registry's licence values are used where these say so. ",
+    h("a", { href: "#/sources/yours" }, "Data sources →"), h("ul", { style: { margin: "6px 0 0" } }, ...items.map((w) => h("li", {}, w))));
+}
+
 function page(d, meta, updated, reload) {
   const c = d.control;
   return h("div", { class: "wrap" },
@@ -271,6 +281,7 @@ function page(d, meta, updated, reload) {
       h("span", { class: "ink2" }, `State: ${c.state || "unknown"}`),
       (c.pausedComponents || []).length ? h("span", { class: "pill warn" }, `paused: ${c.pausedComponents.join(", ")}`) : null,
       h("span", { class: "muted" }, `Updated ${updated.toLocaleTimeString("en-GB")} · refreshes every 30 seconds`)),
+    licenceWarning(d.licence),
     kpis(d, meta),
     actions(d, reload),
     h("section", { class: "card card-pad" }, diagram(d), unavailable(c.error),

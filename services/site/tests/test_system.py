@@ -194,6 +194,69 @@ def test_unreadable_edits_show_the_registry_and_offer_no_edits():
     assert "us-ia-sos" in {s["id"] for s in page["sources"]} and not any(s["removable"] for s in page["sources"])
 
 
+# ---- a source's licence and the admin's licence overlay (licence pass-through §3.2, §6.5) ----
+
+class LicenceReader(Reader):
+    overlay = {"sources": {
+        "gleif": {"fields": {"notice_text": "LEI data: CC0 1.0.", "verified_by": "lei-commons (from the registry)"}, "edited_by": "owner:p", "edited_at": "t"},
+        "gb-coh": {"fields": {"url": "ftp://not-https"}},  # doesn't apply: the registry's values are used
+        "fi-prh": {"fields": {"class": "public-domain"}},  # needs a pull request: never applied
+        "zz-gone": {"fields": {"url": "https://x.example"}}},  # no such source
+        "history": [{"at": "t", "by": "owner:p", "source": "gleif", "change": "licence-edit",
+                     "before": {"notice_text": None}, "after": {"notice_text": "LEI data: CC0 1.0."}}]}
+
+    def bucket_json(self, bucket, name):
+        if name == "licence-edits.json" and "storage" not in self.fail:
+            return self.overlay
+        return super().bucket_json(bucket, name)
+
+
+def test_the_data_sources_page_shows_each_licence_with_the_overlay():
+    from lc_core import licence
+
+    page = SystemView(LicenceReader()).sources_page()
+    by = {s["id"]: s for s in page["sources"]}
+    g = by["gleif"]["licenceRecord"]
+    assert g["effective"]["notice_text"] == "LEI data: CC0 1.0." and g["registry"]["notice_text"] is None
+    assert g["edited"] == ["notice_text", "verified_by"] and g["notCopied"] == ["notice_text"]  # verified_by equals the registry
+    assert g["history"] == [{"at": "t", "by": "owner:p", "field": "notice_text", "old": None, "new": "LEI data: CC0 1.0."}]
+    assert g["editedBy"] == "owner:p" and g["effective"]["class"] == g["registry"]["class"] == "public-domain"
+    assert by["gb-coh"]["licenceRecord"]["effective"] == licence.record("gb-coh") and by["gb-coh"]["licenceRecord"]["notCopied"] == []
+    assert by["fi-prh"]["licenceRecord"]["effective"]["class"] == licence.record("fi-prh")["class"]
+    lic = page["licence"]
+    assert lic["editable"] and lic["error"] is None and lic["notCopied"] == 1
+    assert len(lic["warnings"]) == 3 and any("gb-coh" in w and "https" in w for w in lic["warnings"])
+    assert any("fi-prh: ignored class" in w for w in lic["warnings"]) and any("zz-gone" in w for w in lic["warnings"])
+    assert lic["fields"] == list(licence.EDITABLE) and "class" in lic["needsPullRequest"] and lic["limits"]["url"] == 500
+    added = [s for s in page["sources"] if not s["licenceRecord"]]
+    assert all(not s["built"] for s in added)  # every built source has a licence record
+
+
+def test_an_unreadable_licence_overlay_shows_the_registry_and_turns_editing_off():
+    class Broken(LicenceReader):
+        def bucket_json(self, bucket, name):
+            if name == "licence-edits.json":
+                raise PermissionError("no")
+            return super().bucket_json(bucket, name)
+
+    from lc_core import licence
+
+    page = SystemView(Broken()).sources_page()
+    lic = page["licence"]
+    assert lic["error"] == "PermissionError" and not lic["editable"] and "unreadable" in lic["warnings"][0]
+    g = next(s for s in page["sources"] if s["id"] == "gleif")["licenceRecord"]
+    assert g["effective"] == licence.record("gleif") and g["notCopied"] == []
+    assert page["editable"]  # the source edits are a separate file, still editable
+    system = SystemView(Broken()).collect({})
+    assert system["licence"]["warnings"] and "unreadable" in system["licence"]["warnings"][0]
+
+
+def test_the_system_page_warns_when_licence_edits_dont_apply():
+    assert SystemView(Reader()).collect({})["licence"] == {"warnings": [], "notCopied": 0, "error": None}
+    data = SystemView(LicenceReader()).collect({})["licence"]
+    assert len(data["warnings"]) == 3 and data["notCopied"] == 1
+
+
 # ---- each source's health, from its runs in the decision log (owner request 2026-11-18) ----
 
 from lc_site.system import source_health  # noqa: E402

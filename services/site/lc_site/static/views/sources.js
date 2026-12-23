@@ -180,6 +180,108 @@ function hintButton(s, d, reload) {
     } };
 }
 
+// ---- a source's licence (licence pass-through §3.2 and §6.5) ----
+// The admin corrects a licence URL or statement here; the edit goes into the licence overlay (licence-edits.json),
+// which the site, the API, the next snapshot and DeDi read, until a pull request copies it into the registry.
+// Class and permissions change what users may do, so they are shown but need a pull request.
+
+const PERMISSION_WORDS = { commercial: "commercial use", adaptation: "adaptation", redistribution: "redistribution",
+  share_alike: "share-alike", attribution: "attribution", indicate_changes: "indicate changes", no_endorsement: "no endorsement" };
+const LICENCE_LONG = [["basis", "Basis (the written basis for redistributing it)"], ["attribution_text", "Attribution"],
+  ["notice_text", "Notice (a statement the licence requires)"]];
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const asText = (v) => (v === null || v === undefined || v === "" ? "(none)" : typeof v === "boolean" ? (v ? "yes" : "no") : String(v));
+
+function licenceFields(L, lim) {
+  const e = L.effective;
+  const els = {};
+  const grid = h("div", { class: "edit-grid" });
+  const text = (k, label, type = "text") => {
+    els[k] = input(k, e[k], type, lim[k]);
+    grid.append(h("label", {}, label, els[k]));
+  };
+  if (e.stated) text("name", "Licence name");
+  text("version", "Version");
+  text("label", e.stated ? "Label (only shown when no licence is stated)" : "Label (shown instead of a licence name)");
+  text("url", e.stated ? "Licence page" : "Provider page", "url");
+  text("terms_url", "Terms of use page", "url");
+  for (const [k, label] of LICENCE_LONG) {
+    els[k] = h("textarea", { name: k, maxlength: lim[k], rows: 3 }, e[k] || "");
+    grid.append(h("div", { class: "edit-wide" }, h("label", {}, label, els[k]), counted(els[k], lim[k])));
+  }
+  els.click_through = h("input", { type: "checkbox", name: "click_through", checked: !!e.click_through });
+  grid.append(h("label", { class: "check edit-wide" }, els.click_through,
+    "Click-through required: users accept the terms page before downloading its data or reaching it through an API key"));
+  els.verified_by = input("verified_by", e.verified_by, "text", lim.verified_by);
+  els.verified_on = h("input", { name: "verified_on", type: "date", value: e.verified_on || "" });
+  grid.append(h("label", {}, "Verified by", els.verified_by), h("label", {}, "Verified on", els.verified_on));
+  return { grid, els };
+}
+
+// The fields that differ from the licence as it shows now; an emptied text clears the field (null).
+function licenceChanges(els, e) {
+  const out = {};
+  for (const [k, el] of Object.entries(els)) {
+    const v = k === "click_through" ? el.checked : (el.value.trim() || null);
+    if (v !== (k === "click_through" ? !!e[k] : (e[k] ?? null))) out[k] = v;
+  }
+  return out;
+}
+
+function licenceFixed(L) {
+  const e = L.effective;
+  const p = e.permissions || {};
+  return h("div", { class: "edit-fixed" },
+    h("dl", { class: "mini wide" },
+      h("div", {}, h("dt", {}, "Class"), h("dd", {}, h("code", {}, e.class), h("span", { class: "muted" }, "  (changes need a pull request)"))),
+      h("div", {}, h("dt", {}, "Licence stated"), h("dd", {}, e.stated ? "yes" : "no", " · id ", h("code", {}, e.id))),
+      h("div", { class: "edit-wide" }, h("dt", {}, "Permissions"), h("dd", {},
+        ...Object.entries(PERMISSION_WORDS).map(([k, word]) => h("span", { class: `chip${p[k] ? " on" : ""}` }, `${p[k] ? "✓" : "✕"} ${word}`)),
+        h("span", { class: "muted" }, "  (changes need a pull request)")))));
+}
+
+function licenceOverlayLine(L) {
+  const n = (L.notCopied || []).length;
+  const line = h("div", { class: n ? "held" : "muted" }, n
+    ? `Overlay: ${plural(n, "edit")} not yet copied to the registry (${L.notCopied.join(", ")}); until a pull request copies `
+      + `${n === 1 ? "it" : "them"} into config/sources.yaml, the overlay governs.`
+    : "Overlay: no edits waiting to be copied to the registry.");
+  const history = (L.history || []).length ? h("details", { class: "history" }, h("summary", {}, `View history (${L.history.length})`),
+    h("ul", {}, ...L.history.map((x) => h("li", {}, `${when(x.at)} · ${who(x.by)} · ${x.field}: ${asText(x.old)} → ${asText(x.new)}`)))) : null;
+  return h("div", {}, line, history);
+}
+
+function licenceButton(s, d, reload) {
+  const L = s.licenceRecord;
+  const lv = d.licence || {};
+  if (!L || L.error || !lv.editable) return null;
+  const lim = lv.limits || {};
+  return { label: "Licence", help: "Correct its licence URL or statements; class and permissions need a pull request",
+    open: (panel) => {
+      const { grid, els } = licenceFields(L, lim);
+      codeForm(panel, { title: `Data sources ▸ ${s.name} ▸ Licence`, help: "Only what you change is saved. The site and API "
+        + "show it at once; the next snapshot and DeDi carry it.",
+      fields: [licenceFixed(L), grid, licenceOverlayLine(L)], action: `licence-edit:${s.id}`,
+      confirmLabel: "Save (needs a fresh authenticator code)", reasonOptional: true,
+      reasonHint: "Why? (optional; the changed fields and their old and new values are recorded)", onDone: reload,
+      collect: () => {
+        const fields = licenceChanges(els, L.effective);
+        if (!Object.keys(fields).length) return "Nothing has changed yet.";
+        for (const k of ["url", "terms_url"]) {
+          const v = k in fields ? fields[k] : L.effective[k];
+          if (v && !/^https:\/\/[^\s<>"'`\\]+$/.test(v)) return `The ${k === "url" ? "licence or provider page" : "terms page"} must be an https address.`;
+        }
+        const click = "click_through" in fields ? fields.click_through : L.effective.click_through;
+        const terms = "terms_url" in fields ? fields.terms_url : L.effective.terms_url;
+        if (click && !terms) return "A click-through needs the terms page users accept.";
+        for (const [k, v] of Object.entries(fields)) {
+          if (typeof v === "string" && /[<>]/.test(v)) return `${k} must not hold HTML (no < or >).`;
+        }
+        return { fields };
+      } });
+    } };
+}
+
 function removeButton(s, reload) {
   if (!s.removable) return null;
   return { label: "Remove", tone: "danger", help: "Take it off the list", open: (panel) => codeForm(panel, {
@@ -210,7 +312,10 @@ function row(s, d, reload) {
   const ap = s.approval || {};
   const o = s.owner || {};
   const held = s.records && ap.status !== "approved";
-  const extra = s.editable ? [editButton(s, d, reload), hintButton(s, d, reload), removeButton(s, reload)].filter(Boolean) : [];
+  const extra = [...(s.editable ? [editButton(s, d, reload), hintButton(s, d, reload), removeButton(s, reload)] : []),
+    licenceButton(s, d, reload)].filter(Boolean);
+  const L = s.licenceRecord;
+  const waiting = L && L.notCopied ? L.notCopied.length : 0;
   return h("section", { class: `card card-pad source-row ${ap.status || ""}${isInvalid(s) ? " invalid" : ""}`, id: `source-${s.id}` },
     h("div", { class: "source-row-head" },
       h("span", { class: "flag big" }, s.country && s.country !== "*" ? flag(s.country) : "🌐"),
@@ -223,6 +328,8 @@ function row(s, d, reload) {
       s.built ? h("span", { class: "chip" }, `in use · ${s.records ? fmt(s.records) + " records" : "no records yet"}`)
         : h("span", { class: "chip" }, "not built yet"),
       h("span", { class: "chip" }, `licence: ${s.licence || "unknown"}`),
+      L && L.effective ? h("span", { class: "chip" }, `class: ${L.effective.class}`) : null,
+      waiting ? h("span", { class: "chip warnish" }, `licence: ${plural(waiting, "edit")} not yet copied to the registry`) : null,
       a.verified ? h("span", { class: "chip" }, "✓ terms checked by you") : h("span", { class: "chip warnish" }, "terms not yet verified by you"),
       o.added ? h("span", { class: "chip on" }, "added by you") : null),
     h("dl", { class: "mini wide" },
@@ -249,6 +356,19 @@ function row(s, d, reload) {
 
 const CHANGE = { add: "added", edit: "edited", remove: "removed", hint: "suggestion for Claude" };
 
+// The licence overlay, for the whole page: can't be read (editing off, the registry's values used), edits that
+// don't apply, and how many edits wait to be copied to the registry by pull request.
+function licenceNote(l) {
+  if (!l) return null;
+  return [
+    l.error ? h("p", { class: "held" }, `The licence overlay can't be read right now (${l.error}), so every licence shows the registry's values, and licence editing is off until it can be read.`) : null,
+    !l.error && (l.warnings || []).length ? h("div", { class: "held" }, h("strong", {}, "Licence edits not applied: "),
+      "the registry's values are used for these.", h("ul", { style: { margin: "6px 0 0" } }, ...l.warnings.map((w) => h("li", {}, w)))) : null,
+    l.notCopied ? h("p", { class: "muted" }, `${plural(l.notCopied, "licence edit")} not yet copied to the registry (config/sources.yaml). `
+      + "Until a pull request copies them, the overlay governs what the site, the API, the snapshot and DeDi show.") : null,
+  ];
+}
+
 export async function render(root, arg, params) {
   let d;
   try {
@@ -264,7 +384,8 @@ export async function render(root, arg, params) {
   const matches = (s) => words.every((w) => [s.name, s.id, s.country, s.licence, (s.assessment || {}).risk]
     .some((v) => String(v || "").toLowerCase().includes(w)));
   const shown = d.sources.filter((s) => (filter === "all" || (filter === "built" ? s.built : filter === "unbuilt" ? !s.built
-    : filter === "yours" ? !!(s.owner && (s.owner.edited_at || s.owner.hint)) : filter === "invalid" ? isInvalid(s)
+    : filter === "yours" ? !!((s.owner && (s.owner.edited_at || s.owner.hint)) || (s.licenceRecord && (s.licenceRecord.edited || []).length))
+    : filter === "invalid" ? isInvalid(s)
     : s.approval.status === filter)) && matches(s));
   const review = d.review ?? d.sources.filter((s) => s.approval.status === "pending"
     || (s.approval.status === "approved" && !(s.assessment || {}).verified)).length;
@@ -281,6 +402,7 @@ export async function render(root, arg, params) {
       tile(review, "need your review (pending, or terms not yet verified)")),
     d.decisionsError ? h("p", { class: "held" }, `Your decisions can't be read right now (${d.decisionsError}), so nothing is treated as approved and the jobs stop.`) : null,
     d.editsError ? h("p", { class: "held" }, `Your edits to sources can't be read right now (${d.editsError}), so the list shows the registry as built, and editing is off until they can be read.`) : null,
+    licenceNote(d.licence),
     h("p", { class: "muted" }, "Every ingestion job checks its source here before fetching anything, and the daily snapshot includes only approved sources, so denying a source also removes its records from the next snapshot, database and site. Each decision or edit asks, right here, for a fresh code from your authenticator. Edits change what this list says; a new source is fetched only once it's built and you approve it."),
     d.changes && d.changes.length ? h("details", { class: "history changes" }, h("summary", {}, `Your recent edits (${d.changes.length})`),
       h("ul", {}, ...d.changes.map((c) => h("li", {}, `${when(c.at)} · ${names[c.source] || c.source} · ${CHANGE[c.change] || c.change}`
