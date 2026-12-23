@@ -270,6 +270,7 @@ main:
         - ingest-gb-ccni
         - ingest-gb-fts
         - ingest-de-or
+        - ingest-ca-odbus
         steps:
         - trial_run:
             try:

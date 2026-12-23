@@ -370,3 +370,9 @@ sources:
 
   gb-find-a-tender:            # notices don't state a status; a body in a 2021 notice may since have been abolished
     unknown: [Not stated in procurement notices]
+
+  ca-statcan-odbus:            # a municipal business licence's status (2023), not the entity's legal status
+    active: [Active]           # licensed to trade then: the business was operating
+    # Pending: a licence applied for; Not Active: the licence lapsed or was cancelled, which says nothing about whether
+    # the company still exists. A record with no status word (".." in the file) gets unknown too.
+    unknown: [Pending, Not Active]

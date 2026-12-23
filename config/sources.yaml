@@ -2829,20 +2829,47 @@ sources:
     access: open
     method: bulk
     licence: "Open Government Licence - Canada"
-    cadence: irregular
+    cadence: irregular (version 1 of 2023-11-28 is the only release)
     status: active
-    url: https://www.statcan.gc.ca/en/lode/databases/odb
+    url: https://www150.statcan.gc.ca/n1/pub/21-26-0003/212600032023001-eng.htm
     terms_url: https://open.canada.ca/en/open-government-licence-canada
+    licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
+      id: "OGL-Canada-2.0"
+      name: "Open Government Licence - Canada 2.0"
+      url: "https://open.canada.ca/en/open-government-licence-canada"
+      version: "2.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: true}
+      attribution_text: "Contains information licensed under the Open Government Licence – Canada (Statistics Canada, Open Database of Businesses)."
+      notice_text: "Contains information licensed under the Open Government Licence - Canada."
+      terms_url: "https://open.canada.ca/en/open-government-licence-canada"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-23"
     assessment:
       risk: medium
       commercial: "allowed (OGL-Canada, with attribution)"
       attribution: "required (Statistics Canada, OGL-Canada)"
       summary: >-
-        About 450k businesses compiled from municipal business licence lists across Canada: name, address,
-        industry. Many are sole proprietors under a person's name, so only names with a legal-form marker (Inc.,
-        Ltd., Corp., ...) would be kept. Not a register: no registration numbers; matched to existing records by name
-        and address only. Last release dates to be checked.
+        Version 1 (table 21-26-0003, released 2023-11-28): 446,575 businesses from 35 municipal and provincial
+        business-licence lists, mostly Ontario, British Columbia and Alberta. Not a register: no registration
+        number, and a business with several licences is listed several times. StatCan's site refuses scripted
+        access; the owner downloaded the ZIP on 2026-12-23. Only names with a legal-form marker are kept (about
+        93,000 legal persons, one per name and province); sole proprietors, home-based businesses and home rentals
+        never are.
       verified: false
+    # Built 2026-12-23 on trial: lc_ingest.bulk_batch11 ODBUS, the owner-supplied bundle in intake/ca-statcan-odbus/
+    # (data-downloads' tools/clean_odbus.py). Minted under CA-ODBUS, a lei-commons scheme for the file's record ID
+    # (stable within this frozen release; not a registration authority). Its licence status isn't a legal status
+    # (config/status.yaml). Records may duplicate a register's record of the same company: never merged by guess.
+    pipeline: {stage: trial, job: ingest-ca-odbus, image: ingest-bulk, store: ca-statcan-odbus,
+               records_as: ca-statcan-odbus, label: Open Database of Businesses (Statistics Canada),
+               refresh: when the owner adds a download,
+               dataset: "Open Database of Businesses, version 1 (Statistics Canada, table 21-26-0003)",
+               attribution: "Contains information licensed under the Open Government Licence – Canada (Statistics Canada, Open Database of Businesses); modified by lei-commons."}
 
   - id: rs-apr
     name: "Serbia Business Registers Agency (APR) open data"
@@ -2932,17 +2959,20 @@ sources:
     method: bulk
     licence: "unverified (dados.gov.pt)"
     cadence: monthly
-    status: active
+    status: disabled
     url: https://dados.gov.pt/en/datasets/rco/
     terms_url: https://dados.gov.pt/en/datasets/rco/
+    # Unavailable (2026-12-23): approved by the owner that day, but the dataset holds only monthly counts of online
+    # registrations, no companies, and is archived. Re-enable if the Ministry publishes a company list.
     assessment:
       risk: medium
       commercial: "unclear"
       attribution: "unverified"
       summary: >-
-        A monthly dataset from the Ministry of Justice's open data (dados.justica.gov.pt), harvested to dados.gov.pt.
-        It may hold registry acts (publications) rather than one row per company; its last update seen was
-        2025-04. The full register (IRN, SIRCom) has no free bulk download. To be read before building.
+        Read 2026-12-23 (dados.gov.pt's dataset metadata): monthly aggregate counts of commercial registrations
+        requested online (transcriptions and deposits, monthly and cumulative), three small files (CSV, XLSX, XML)
+        of a few kilobytes, CC BY-SA; the dataset is marked archived (2026-06-17). It lists no companies, so there is
+        nothing to build. The full register (IRN, SIRCom) has no free bulk download.
       verified: false
 
   - id: se-scb-fdr
