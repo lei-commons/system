@@ -122,6 +122,13 @@ def _krs_numbers(value) -> list:
     return out
 
 
+def _krs_failure(exc) -> str:
+    """How a failed answer is counted in the events: the HTTP status, or the gateway's reason (TimeoutError, ...)."""
+    if isinstance(exc, Denied):
+        return exc.reason or exc.rule
+    return str(exc.status) if exc.status else "connection"
+
+
 def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
     """Ask each number of the slice and of the bulletins, in register P and then S, writing each extract found as one
     JSON line. A number in neither register is counted as missing. One failed answer is counted and the run goes
@@ -139,8 +146,16 @@ def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
     began = clock()
     bulletin = []
     for day in [d for d in days.split(",") if d]:
-        listed = _krs_numbers(gateway.get_json(KRS_BULLETIN.format(day=day)))
         stats["requests"] += 1
+        try:
+            listed = _krs_numbers(gateway.get_json(KRS_BULLETIN.format(day=day)))
+        except (Denied, FetchError) as exc:
+            if isinstance(exc, Denied) and exc.rule != "upstream-error":
+                raise
+            # A bulletin that times out or fails is skipped: its numbers come again in a later pass.
+            stats["bulletins failed"] += 1
+            statuses[_krs_failure(exc)] += 1
+            continue
         stats["bulletin listed"] += len(listed)
         bulletin.extend(listed)
     top_seen = max(bulletin, default=0)
@@ -163,7 +178,8 @@ def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
                 "total": top_seen, "statuses": {str(k): v for k, v in sorted(statuses.items())},
                 "days": round(per_number * max(int(cfg["top"]), top_seen) / 86400, 1),
                 "reason": (f"P {stats['found in P']}, S {stats['found in S']}, missing {stats['missing']}, errors "
-                           f"{stats['errors']}, requests {stats['requests']}, bulletin numbers "
+                           f"{stats['errors']}, requests {stats['requests']}, bulletins failed "
+                           f"{stats['bulletins failed']}, bulletin numbers "
                            f"{stats['bulletin listed']} (asked {stats['bulletin asked']}); days: a full pass at this "
                            "run's pace"), **extra}
 
@@ -178,13 +194,15 @@ def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
             stats["requests"] += 1
             try:
                 answer = gateway.get_json(KRS_EXTRACT.format(number=number, register=register))
-            except Denied:
-                raise
-            except FetchError as exc:
-                if exc.status in (400, 404):
+            except (Denied, FetchError) as exc:
+                # The gateway's own refusals stop the run; the register's slow or failed answers (the gateway says
+                # upstream-error for a timeout or a broken connection) are counted like any failed answer.
+                if isinstance(exc, Denied) and exc.rule != "upstream-error":
+                    raise
+                if isinstance(exc, FetchError) and exc.status in (400, 404):
                     continue  # not in this register
                 stats["errors"] += 1
-                statuses[exc.status or "connection"] += 1
+                statuses[_krs_failure(exc)] += 1
                 failed = True
                 break
             if isinstance(answer, dict) and isinstance(answer.get("odpis"), dict):

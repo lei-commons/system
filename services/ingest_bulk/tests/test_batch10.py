@@ -153,6 +153,28 @@ def test_poland_fetch_fails_only_when_many_answers_fail():
         krs_fetch(Refused({}), "krs:1:3:", io.BytesIO())
 
 
+def test_poland_counts_the_registers_timeouts_and_skips_a_bulletin_that_times_out(capsys):
+    class Slow(KrsGateway):  # the gateway answers 502 upstream-error when the register doesn't answer in time
+        def get_json(self, target):
+            if "Biuletyn" in target or "/0000000002?" in target:
+                self.asked.append(target)
+                raise Denied(502, "upstream-error", "TimeoutError")
+            return super().get_json(target)
+    out = io.BytesIO()
+    krs_fetch(Slow({1: "P", 3: "S"}), "krs:1:4:2026-12-21", out, clock=iter(range(100)).__next__)
+    assert len([x for x in out.getvalue().splitlines() if x.strip()]) == 2
+    event = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert event["event"] == "krs-sample" and event["statuses"] == {"TimeoutError": 2}
+    assert "errors 1" in event["reason"] and "bulletins failed 1" in event["reason"]
+    with pytest.raises(FetchError):  # timeouts on every number still fail the run
+        krs_fetch(_AllSlow({}), "krs:1:40:", io.BytesIO())
+
+
+class _AllSlow(KrsGateway):
+    def get_json(self, target):
+        raise Denied(502, "upstream-error", "TimeoutError")
+
+
 def test_poland_find_uses_the_plan_and_names_the_code_on_trial():
     manifest = {"processed": []}
     key, url, filename = find_for(POLAND, date(2026, 12, 22), code="abc123")(None, manifest)
