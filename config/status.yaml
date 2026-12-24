@@ -97,6 +97,10 @@ sources:
   us-ia-sos:
     active: [Active]   # the dataset lists active entities only
 
+  us-fl-dos:                   # the corporate file's status code, A or I, as lc_ingest.bulk_florida writes it
+    active: [Active]
+    inactive: [Inactive]       # dissolved, revoked, withdrawn, merged or converted: the file doesn't say which
+
   ch-bl-zefix:
     active: [ACTIVE, BEING_CANCELLED]   # in liquidation: still on the register (GLEIF's convention)
 

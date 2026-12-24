@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Conduct-policy egress gateway for lei-commons jobs (constitution Article 2)"
 requires-python = ">=3.11"
 license = {text = "MIT"}
-dependencies = ["pyyaml>=6"]  # also needs lc-core, installed from packages/lc_core
+dependencies = ["pyyaml>=6", "paramiko>=3.4", "google-cloud-secret-manager>=2.20"]  # sftp_hosts (sftp.py): paramiko, and the owner-entered credential in Secret Manager; also needs lc-core[gcp], installed from packages/lc_core
 
 [project.optional-dependencies]
 test = ["pytest>=8"]

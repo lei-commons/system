@@ -18,6 +18,11 @@ runtime overlay of licence pass-through §3.2) follow the same steps, in their o
 file (``licence-edits.json``). Their decision-log event also carries each changed
 field's old and new value (design §3.2: who, when, field, old and new value): they
 are the licence terms everything publishes, never personal data.
+
+A source's credential (``credential-set:<source>``; lc_core.credentials) is the one
+action whose values are never written anywhere but Secret Manager: not the control
+bucket, not the decision log, not the site's log. The log records who set it, when,
+which fields, and the secret version it became.
 """
 
 from __future__ import annotations
@@ -25,8 +30,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from . import licence_edits, source_edits
-from .actions import (EDIT_ACTIONS, LICENCE_ACTION, RETRY_ACTION, SOURCE_ACTIONS, Refused, apply, catalogue, known, load_test_settings, probe_url,
+from . import credentials, licence_edits, source_edits
+from .actions import (CREDENTIAL_ACTION, EDIT_ACTIONS, LICENCE_ACTION, RETRY_ACTION, SOURCE_ACTIONS, Refused, apply, catalogue, known, load_test_settings, probe_url,
                       source_catalogue)
 from .approvals import decide, effective
 from .validity import state as validity_state
@@ -131,6 +136,12 @@ class GoogleBackend:
     def write_licence_edits(self, overlay, generation):
         self._write(licence_edits.EDITS_NAME, overlay, generation)
 
+    def add_credential(self, source: str, values: dict) -> str:
+        """A new version of the source's credential secret (lc_core.credentials); returns the version number."""
+        if not hasattr(self, "_credentials"):
+            self._credentials = credentials.SecretStore(self.project)
+        return self._credentials.add(source, values)
+
     def run_job(self, job: str, args: list = None, env: dict = None, timeout: str = None) -> str:
         """Start one execution of ``job``; with ``args``, ``env`` or ``timeout``, overridden for this run only
         (the caller needs run.jobs.runWithOverrides on that job)."""
@@ -215,6 +226,44 @@ def _plan_edit(backend, kind: str, name: str, edits: dict, registry: list, data:
     raise source_edits.Invalid("not an edit")
 
 
+def _perform_credential(*, backend, verifier, secret, registry, action, name, reason, code, email, now, trigger, data,
+                        log):
+    """Store the owner's credential for a source. The values go to Secret Manager only."""
+    source = next((s for s in registry if s.get("id") == name), None)
+    try:
+        spec = credentials.declaration(source or {})
+        if spec is None:
+            return Outcome(404, "That source doesn't take a credential.")
+        values = credentials.validate(spec, (data or {}).get("credential"))  # the form, before the code
+    except credentials.Invalid as exc:
+        return Outcome(400, f"Nothing saved: {exc}.")
+    if not secret:
+        return Outcome(403, "The second factor isn't set up yet: set it up on the admin page's Second factor tab first.")
+    if not verifier.verify(secret, (code or "").strip()):
+        _refused(backend, action, name, email, now, trigger, log)
+        if verifier.locked():
+            return Outcome(403, "Too many wrong codes. Wait five minutes, then try again.")
+        return Outcome(403, "That code didn't work, or it was already used. Enter the code your app shows now.")
+    title = (source or {}).get("name") or name
+    event = {"ts": now, "actor": f"owner:{email}", "action": action, "subject": f"source {name}", "trigger": trigger,
+             "reason": reason or f"{spec['kind']} entered", "decision": "done", "component": name, "change": "credential",
+             "kind": spec["kind"], "fields": ", ".join(spec["fields"])}
+    try:
+        version = backend.add_credential(name, values)
+    except Exception as exc:  # the message names the error's type only: an exception could quote what was sent
+        event.update(decision="failed", reason=f"{event['reason']} ({type(exc).__name__})")
+        _record(backend, event, log)
+        log({"event": "action-failed", "action": action, "error": type(exc).__name__})
+        if type(exc).__name__ == "NotFound":
+            return Outcome(503, f"The credential's secret for {title} doesn't exist yet: the owner's bootstrap rerun "
+                                "creates it. Nothing was saved.", event)
+        return Outcome(502, f"It didn't work ({type(exc).__name__}); nothing was saved.", event)
+    event.update(version=str(version))
+    _record(backend, event, log)
+    return Outcome(200, f"Saved the {spec['kind']} for {title} (version {version}). It is used from the next run; "
+                        "the page shows the last login's result after it.", event)
+
+
 def _perform_edit(*, backend, verifier, secret, registry, action, kind, name, reason, code, email, now, trigger, data, log):
     actor = f"owner:{email}"
     # Licence edits have their own file (the overlay every publisher reads); the others go to the source edits.
@@ -275,10 +324,18 @@ def perform(*, backend, verifier, secret: str, sources: list, registry: list, ac
     reason = " ".join((reason or "").split())[:MAX_REASON]
     kind, _, name = action.partition(":")
     base = registry
-    if kind in SOURCE_ACTIONS or kind in EDIT_ACTIONS or kind == RETRY_ACTION:
+    if kind in SOURCE_ACTIONS or kind in EDIT_ACTIONS or kind in (RETRY_ACTION, CREDENTIAL_ACTION):
         registry = current_registry(backend, registry)
     if not known(sources, action, registry):
         return Outcome(404, "That isn't an action this system offers.")
+    if kind == CREDENTIAL_ACTION:
+        try:
+            return _perform_credential(backend=backend, verifier=verifier, secret=secret, registry=registry,
+                                       action=action, name=name, reason=reason, code=code, email=email, now=now,
+                                       trigger=trigger, data=data, log=log)
+        except Exception as exc:  # e.g. the code couldn't be checked: fail closed, naming the error's type only
+            log({"event": "action-failed", "action": action, "error": type(exc).__name__})
+            return Outcome(503, f"The credential couldn't be saved ({type(exc).__name__}), so nothing was done.")
     if kind in EDIT_ACTIONS:
         try:
             return _perform_edit(backend=backend, verifier=verifier, secret=secret, registry=base,
