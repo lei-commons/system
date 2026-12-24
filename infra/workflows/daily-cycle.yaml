@@ -259,6 +259,7 @@ main:
         in:
         - ingest-us-ia
         - ingest-qc
+        - ingest-us-fl
         - ingest-se
         - ingest-il-ica
         - ingest-il-npo

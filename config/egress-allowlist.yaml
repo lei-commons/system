@@ -148,6 +148,27 @@ browser_policy:
     seconds_after_an_error: 120
     max_queue_seconds: 900
 
+# Official sources whose bulk files are published only over SFTP, with a shared username and password the publisher
+# itself prints on its public download page for everyone: not an account of ours, nothing behind an access control
+# that isn't open to all. The gateway itself logs in and reads (conduct_proxy/sftp.py): jobs ask for
+# sftp://<host>/<path> through /fetch like any target and never hold the login. Read only (list a directory, read
+# a file), only under the listed directories, one session at a time at the registry pacing above, every request
+# logged. host_key_sha256 pins the server's key once the first run has logged it (event sftp-session).
+sftp_hosts:
+  # Owner approved 2026-12-24 for Florida's Division of Corporations (source us-fl-dos): "Florida, since it is
+  # publicly published FTP credentials, you can login through a script and download." The username and password
+  # are the public ones the Division publishes on https://dos.fl.gov/sunbiz/other-services/data-downloads/ (that
+  # page answered 403 to our automated read on 2026-12-24, so they are confirmed by the owner on approval and by
+  # the first run's login). Quarterly corporate file only, for the trial.
+  - host: sftp.floridados.gov
+    port: 22
+    source: us-fl-dos
+    username: Public
+    password: "PubAccess1845!"
+    paths: ["/doc/quarterly/cor/"]
+    host_key_sha256: null
+    approved: "owner 2026-12-24"
+
 # How long the gateway waits for a slow official site to answer, in seconds (default 30, at most 600), for hosts
 # listed above only. Peru's SUNAT starts its large daily ZIP slowly (its trial timed out on three days, 2026-11-28
 # to 11-30), and Pennsylvania's open data portal can take long to answer a large export (2026-12-04).

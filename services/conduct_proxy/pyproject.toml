@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Conduct-policy egress gateway for lei-commons jobs (constitution Article 2)"
 requires-python = ">=3.11"
 license = {text = "MIT"}
-dependencies = ["pyyaml>=6"]  # also needs lc-core, installed from packages/lc_core
+dependencies = ["pyyaml>=6", "paramiko>=3.4"]  # paramiko: sftp_hosts (sftp.py); also needs lc-core, installed from packages/lc_core
 
 [project.optional-dependencies]
 test = ["pytest>=8"]

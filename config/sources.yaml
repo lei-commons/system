@@ -1105,6 +1105,22 @@ sources:
     status: active
     url: https://dos.sunbiz.org/data-definitions/cor.html
     terms_url: https://dos.fl.gov/sunbiz/other-services/data-downloads/
+    licence_record:  # licence pass-through §3.1, from this entry's licence and terms_url (no licence stated)
+      id: "Provider-Terms"
+      name: null
+      url: null
+      version: null
+      stated: false
+      label: "Licence terms as per the data source provider"
+      basis: "Florida public records (Chapter 119, Florida Statutes), offered by the Division of Corporations for download 'as is'; no licence is stated for the data files."
+      class: "provider-terms"
+      permissions: {commercial: false, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Florida Department of State, Division of Corporations (Sunbiz corporate data file)."
+      notice_text: null
+      terms_url: "https://dos.fl.gov/sunbiz/other-services/data-downloads/"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-24"
     assessment:
       risk: medium
       commercial: "unclear"
@@ -1116,6 +1132,16 @@ sources:
         purposes, as is'. Officer and registered-agent names and addresses would be dropped (officer names and
         titles kept at most). A separate event file gives mergers and conversions. New egress host.
       verified: false
+    # Built 2026-12-24 on trial (owner, 2026-12-24: "Florida, since it is publicly published FTP credentials, you can
+    # login through a script and download"): lc_ingest.bulk_florida FLORIDA, the quarterly corporate file
+    # (doc/quarterly/cor/cordata.zip), read over SFTP by the gateway itself with the Division's published shared login
+    # (config/egress-allowlist.yaml sftp_hosts; conduct_proxy/sftp.py). Officers, the registered agent and the mailing
+    # address are never read; registered-agent designations and declarations of trust are dropped. Minted under
+    # US-FL-DOS with the document number.
+    pipeline: {stage: trial, job: ingest-us-fl, image: ingest-bulk, store: us-fl-dos, records_as: us-fl-dos,
+               label: Florida Division of Corporations, refresh: quarterly,
+               dataset: "Sunbiz quarterly corporate data file (cordata.zip, SFTP)",
+               attribution: "Source: Florida Department of State, Division of Corporations (Sunbiz corporate data file)."}
 
   - id: au-abr-abn
     name: "Australian Business Register ABN Bulk Extract"

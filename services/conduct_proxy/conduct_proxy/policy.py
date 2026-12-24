@@ -15,6 +15,11 @@ The profile comes from the target host, never from the caller:
              source. GET/HEAD/POST, the site's own session cookies both ways, no credentials,
              robots.txt, login paths refused, an honest User-Agent naming lei-commons.
   crawler    Any other public host. GET/HEAD, no credentials, robots.txt.
+  sftp       Official sources that publish bulk files only over SFTP, with a shared login the publisher prints
+             on its public download page (``sftp_hosts``; owner decision 2026-12-24). Target ``sftp://host/path``,
+             GET (a file, or a directory's listing when the path ends in '/') and HEAD only, within the
+             configured path prefixes. The gateway logs in itself with the configured public login (sftp.py);
+             the caller never sends or holds one.
 """
 
 from __future__ import annotations
@@ -27,7 +32,7 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 
-MODEL, OWNER_KEY, REGISTRY, BROWSER, CRAWLER = "model", "owner-key", "registry", "browser", "crawler"
+MODEL, OWNER_KEY, REGISTRY, BROWSER, CRAWLER, SFTP = "model", "owner-key", "registry", "browser", "crawler", "sftp"
 
 ARTICLE_MAX_RPS = 1  # Article 2.4: at most one request per second per host.
 
@@ -140,6 +145,36 @@ def _browser(cfg: dict, min_interval: float):
     return hosts, _pacing(policy.get("pacing"), min_interval), ua
 
 
+def _sftp_hosts(raw) -> dict:
+    """``sftp_hosts``: host -> its login and limits. Each entry names the source, the owner's approval, the port,
+    the published shared username and password, and the path prefixes (directories) that may be read."""
+    hosts = {}
+    for entry in raw or []:
+        if not isinstance(entry, dict):
+            raise ConfigError("each sftp host must be a mapping")
+        host = str(entry.get("host") or "").lower().rstrip(".")
+        for name in ("source", "approved", "username", "password"):
+            if not isinstance(entry.get(name), str) or not entry[name].strip():
+                raise ConfigError(f"sftp host {host or '?'} needs {name} (a published shared login, and the owner's approval)")
+        if not host or _is_ip_literal(host):
+            raise ConfigError("each sftp host needs a host name (not an IP address)")
+        port = entry.get("port", 22)
+        if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+            raise ConfigError(f"sftp host {host}: port must be a number from 1 to 65535")
+        paths = entry.get("paths")
+        if not isinstance(paths, list) or not paths or not all(
+                isinstance(p, str) and p.startswith("/") and p.endswith("/") and ".." not in p.split("/") for p in paths):
+            raise ConfigError(f"sftp host {host}: paths must list directories, each starting and ending with '/'")
+        key = entry.get("host_key_sha256")
+        if key is not None and not isinstance(key, str):
+            raise ConfigError(f"sftp host {host}: host_key_sha256 must be a fingerprint or empty")
+        if host in hosts:
+            raise ConfigError(f"sftp host {host} is listed twice")
+        hosts[host] = {"source": str(entry["source"]), "port": port, "paths": tuple(paths),
+                       "username": entry["username"], "password": entry["password"], "host_key_sha256": key or None}
+    return hosts
+
+
 UPSTREAM_TIMEOUT_MAX_S = 600
 
 
@@ -189,6 +224,7 @@ class Policy:
         if overlap:
             raise ConfigError(f"{sorted(overlap)[0]} is listed both as a browser host and as a model or owner-key host")
         self.upstream_timeouts = _upstream_timeouts(cfg.get("upstream_timeouts"), self.registry | set(self.browser))
+        self.sftp = _sftp_hosts(cfg.get("sftp_hosts"))
         try:
             self.deny_paths = [re.compile(p) for p in (*BUILTIN_DENY_PATHS, *deny)]
         except re.error as exc:
@@ -223,8 +259,40 @@ class Policy:
         return self.browser_pacing if profile == BROWSER else self.pacing
 
     def paced(self, profile: str) -> bool:
-        """Registry, owner-key and browser hosts go at a person's pace, one request at a time (``pacing``)."""
-        return profile in (REGISTRY, OWNER_KEY, BROWSER)
+        """Registry, owner-key, browser and SFTP hosts go at a person's pace, one request at a time (``pacing``)."""
+        return profile in (REGISTRY, OWNER_KEY, BROWSER, SFTP)
+
+    def sftp_login(self, host: str) -> dict:
+        """The published shared login for an SFTP host (the gateway's own; never sent by a caller)."""
+        entry = self.sftp[host]
+        return {"username": entry["username"], "password": entry["password"], "host_key_sha256": entry["host_key_sha256"]}
+
+    def _evaluate_sftp(self, method: str, parts) -> Decision:
+        host = (parts.hostname or "").lower().rstrip(".")
+        entry = self.sftp.get(host)
+        if not entry:
+            return _deny("sftp-host-not-allowed", "SFTP is allowed only to the configured sftp_hosts (Article 2)")
+        if parts.username is not None or parts.password is not None:
+            return _deny("url-credentials", "credentials in a URL are not allowed (Article 2.2)")
+        try:
+            port = parts.port
+        except ValueError:
+            return _deny("bad-url", "URL cannot be parsed")
+        path = re.sub(r"/{2,}", "/", parts.path or "/")
+        ctx = dict(profile=SFTP, scheme="sftp", host=host, port=entry["port"], log_path=path)
+        if port not in (None, entry["port"]):
+            return _deny("bad-port", f"SFTP to {host} only on port {entry['port']}", **ctx)
+        if parts.query or parts.fragment:
+            return _deny("bad-url", "an SFTP target has no query or fragment", **ctx)
+        if method not in ("GET", "HEAD"):
+            return _deny("method-not-allowed", f"{method} is not allowed for SFTP: read only (list and get)", **ctx)
+        if ".." in path.split("/") or "." in path.split("/"):
+            return _deny("bad-path", "'.' and '..' are not allowed in an SFTP path", **ctx)
+        if not any(path.startswith(prefix) for prefix in entry["paths"]):
+            return _deny("sftp-path-not-allowed", f"only {', '.join(entry['paths'])} may be read on {host}", **ctx)
+        if any(p.search(normalise_path(path)) for p in self.deny_paths):
+            return _deny("denied-path", "login, account and similar paths are off limits (Article 2.1)", **ctx)
+        return Decision(True, "allowed", "within policy", target=path, headers={}, **ctx)
 
     def rate_limited(self, profile: str) -> bool:
         # Vertex AI is our own paid API with its own quotas, not a third party's site.
@@ -239,6 +307,8 @@ class Policy:
             host, port = parts.hostname, parts.port
         except ValueError:
             return _deny("bad-url", "URL cannot be parsed")
+        if parts.scheme == "sftp":
+            return self._evaluate_sftp(method, parts)
         if parts.scheme not in ("http", "https") or not host:
             return _deny("bad-url", "only http and https URLs with a host are allowed")
         if parts.username is not None or parts.password is not None:

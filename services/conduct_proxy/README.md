@@ -22,6 +22,7 @@ It is not a `CONNECT` proxy, because a tunnel would hide everything but the host
 | registry | `registry_hosts` | GET, HEAD | refused | no: published for programmatic use | 1 req/s per host |
 | owner-key | `owner_key_hosts` | GET, HEAD, POST | forwarded | no | 1 req/s per host |
 | model | `model_hosts` | POST | forwarded | no | none: our own Vertex AI quota |
+| sftp | `sftp_hosts` | GET (a file, or a listing for a path ending in `/`), HEAD | the publisher's own published shared login, from config; never the caller's | no: published for programmatic use | 1 req/s per host, one session at a time |
 
 For all traffic:
 
@@ -35,6 +36,22 @@ For all traffic:
 - A config that would weaken Article 2 refuses to load, and the gateway will not start.
 
 Every decision is one JSON line on stdout, for the security agent. Query strings and headers are never logged, because they can hold credentials.
+
+## SFTP (`sftp_hosts`)
+
+A few official sources publish their bulk files only over SFTP, with a shared username and password printed on their own public download page (owner decision 2026-12-24, Florida's Division of Corporations). The gateway makes the SFTP connection itself (`conduct_proxy/sftp.py`), so jobs still reach nothing but the gateway and never hold the login:
+
+```
+GET /fetch
+X-LC-Target: sftp://sftp.floridados.gov/doc/quarterly/cor/
+```
+
+- Only hosts in `sftp_hosts`, on their configured port, under their listed directories. `..`, `.`, queries and credentials in the URL are refused.
+- Read only. A path ending in `/` returns the directory listing as JSON (`name`, `size`, `mtime`, `dir`), a file path streams the file (`X-LC-Upstream-Length` carries its size, and a short transfer is cut), and HEAD returns the size. The client wrapper offers nothing but list, stat and open-for-reading.
+- Paths are taken relative to the directory the login lands in.
+- The connection is pinned to the checked public address. The server's host key is logged on every session (event `sftp-session`) and checked against `host_key_sha256` once that is set.
+- Same pacing as registry hosts: one session at a time per host, then the pause. Every request is logged like any other, and the login never is.
+- No network change is needed. The gateway's own network (`egress.tf`) leaves through Cloud NAT on any port, and the jobs' network stays sealed.
 
 ## Running
 
