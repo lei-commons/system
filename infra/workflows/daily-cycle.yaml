@@ -267,8 +267,11 @@ main:
         - ingest-ch-bl
         - ingest-lt
         - ingest-md
+        - ingest-au-acnc
+        - ingest-nz-charities
         - ingest-gb-ccni
         - ingest-gb-fts
+        - ingest-gb-govuk
         - ingest-de-or
         - ingest-ca-odbus
         steps:

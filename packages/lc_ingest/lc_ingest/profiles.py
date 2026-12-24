@@ -1,4 +1,4 @@
-"""Every bulk register's profile, by registry id: lc_ingest.bulk (to batch 2), lc_ingest.bulk_batch3, _batch4, _batch5, _batch6, _batch7, _batch8, _batch9, _batch10, _batch11 and bulk_sirene, and the
+"""Every bulk register's profile, by registry id: lc_ingest.bulk (to batch 2), lc_ingest.bulk_batch3, _batch4, _batch5, _batch6, _batch7, _batch8, _batch9, _batch10, _batch11, _batch12 and bulk_sirene, and the
 owner-supplied sources (lc_ingest.owner_supplied)."""
 
 from .bulk import PROFILES as _BULK
@@ -11,7 +11,8 @@ from .bulk_batch8 import BATCH8
 from .bulk_batch9 import BATCH9
 from .bulk_batch10 import BATCH10
 from .bulk_batch11 import BATCH11
+from .bulk_batch12 import BATCH12
 from .bulk_sirene import SIRENE
 from .owner_supplied import OWNER_SUPPLIED
 
-PROFILES = {**_BULK, **{p.source: p for p in BATCH3 + BATCH4 + BATCH5 + BATCH6 + BATCH7 + BATCH8 + BATCH9 + BATCH10 + BATCH11 + SIRENE + OWNER_SUPPLIED}}
+PROFILES = {**_BULK, **{p.source: p for p in BATCH3 + BATCH4 + BATCH5 + BATCH6 + BATCH7 + BATCH8 + BATCH9 + BATCH10 + BATCH11 + BATCH12 + SIRENE + OWNER_SUPPLIED}}

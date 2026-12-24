@@ -2353,6 +2353,22 @@ sources:
     status: active
     url: https://data.gov.au/data/dataset/acnc-register
     terms_url: https://data.gov.au/data/dataset/acnc-register
+    licence_record:  # licence pass-through §3.1, from the registry's licence and the owner's approval (2026-11-22)
+      id: "CC-BY-3.0-AU"
+      name: "Creative Commons Attribution 3.0 Australia"
+      url: "https://creativecommons.org/licenses/by/3.0/au/"
+      version: "3.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Contains data from the Australian Charities and Not-for-profits Commission's register of charities, licensed under CC BY 3.0 AU; modified by lei-commons."
+      notice_text: null
+      terms_url: "https://data.gov.au/data/dataset/acnc-register"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-24"
     assessment:
       risk: low
       commercial: "allowed"
@@ -2361,6 +2377,14 @@ sources:
         About 65k registered charities, each with an ABN, so nearly all already come with au-abr-abn; its value is
         the charity status, size and purposes. Responsible persons are not in the file.
       verified: false
+    # Built 2026-12-24 on trial: lc_ingest.bulk_batch12 AU_CHARITIES, the weekly datadotgov_main.csv found through
+    # data.gov.au's catalogue (already an allowed host). Minted under AU-ACNC with the ABN: never merged by guess with
+    # the ABN extract's record of the same ABN; promotion needs a decision on linking them. Only town, state and
+    # postcode are read of the address.
+    pipeline: {stage: trial, job: ingest-au-acnc, image: ingest-bulk, store: au-acnc, records_as: au-acnc,
+               label: ACNC register of charities (Australia), refresh: weekly,
+               dataset: "ACNC Registered Charities (data.gov.au): datadotgov_main.csv",
+               attribution: "Contains data from the Australian Charities and Not-for-profits Commission's register of charities, licensed under CC BY 3.0 AU; modified by lei-commons."}
 
   - id: nz-charities
     name: "New Zealand Charities Register (Department of Internal Affairs)"
@@ -2372,14 +2396,39 @@ sources:
     status: active
     url: https://charities.govt.nz/charities-in-new-zealand/the-charities-register/open-data
     terms_url: https://charities.govt.nz/charities-in-new-zealand/the-charities-register/open-data
+    licence_record:  # licence pass-through §3.1, from the registry's licence and the owner's approval (2026-11-22)
+      id: "CC-BY-3.0-NZ"
+      name: "Creative Commons Attribution 3.0 New Zealand"
+      url: "https://creativecommons.org/licenses/by/3.0/nz/"
+      version: "3.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Contains data from the Charities Register (Charities Services, Department of Internal Affairs), licensed under CC BY 3.0 NZ; modified by lei-commons."
+      notice_text: null
+      terms_url: "https://charities.govt.nz/charities-in-new-zealand/the-charities-register/open-data"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-24"
     assessment:
       risk: low
       commercial: "allowed"
       attribution: "required (credit Charities Services, Department of Internal Affairs)"
       summary: >-
         Keyless OData service of about 28k charities; New Zealand's company register is not open (its bulk agreement
-        forbids sharing), so these are mostly new. Officers kept as names and roles only.
+        forbids sharing), so these are mostly new. Officers are not read in the first trial.
       verified: false
+    # Built 2026-12-24 on trial: lc_ingest.bulk_batch12 NZ_CHARITIES, the OData Organisations set as JSON in pages of
+    # api.page_size (at most api.max_pages), once a week. Only the fields in NZ_FIELDS are written as each page is read:
+    # email, telephone, fax, address lines and officers never are. The host (www.odata.charities.govt.nz) and its
+    # https answer are from the open-data page's examples, an assumption until the first trial run.
+    pipeline: {stage: trial, job: ingest-nz-charities, image: ingest-bulk, store: nz-charities,
+               records_as: nz-charities, label: Charities Register (New Zealand), refresh: weekly,
+               dataset: "Charities Register open data (OData Organisations)",
+               attribution: "Contains data from the Charities Register (Charities Services, Department of Internal Affairs), licensed under CC BY 3.0 NZ; modified by lei-commons.",
+               api: {page_size: 1000, max_pages: 400}}
 
   - id: gb-oscr
     name: "Scottish Charity Register (OSCR)"
@@ -2524,6 +2573,22 @@ sources:
     status: active
     url: https://docs.publishing.service.gov.uk/manual/organisations-api.html
     terms_url: https://www.gov.uk/api
+    licence_record:  # licence pass-through §3.1, from the registry's licence and the owner's approval (2026-11-22)
+      id: "OGL-UK-3.0"
+      name: "Open Government Licence v3.0"
+      url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+      version: "3.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: true}
+      attribution_text: "Contains public sector information licensed under the Open Government Licence v3.0 (GOV.UK organisations, Government Digital Service)."
+      notice_text: "Contains public sector information licensed under the Open Government Licence v3.0."
+      terms_url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-24"
     assessment:
       risk: low
       commercial: "allowed"
@@ -2532,6 +2597,14 @@ sources:
         About 1,200 UK government departments, agencies and public bodies, with parent and child links
         (relationships). Small but clean, and not in any company register.
       verified: false
+    # Built 2026-12-24 on trial: lc_ingest.bulk_batch12 GOVUK_ORGS, www.gov.uk/api/organisations page after page
+    # (next_page_url, at most api.max_pages), once a week. Minted under GB-GOVUK with the GOV.UK analytics identifier;
+    # sub-organisations are skipped. Parent and child links are kept in the trial's file, not mapped yet.
+    pipeline: {stage: trial, job: ingest-gb-govuk, image: ingest-bulk, store: gb-govuk-orgs,
+               records_as: gb-govuk-orgs, label: GOV.UK organisations (UK central government), refresh: weekly,
+               dataset: "GOV.UK organisations API",
+               attribution: "Contains public sector information licensed under the Open Government Licence v3.0 (GOV.UK organisations, Government Digital Service).",
+               api: {max_pages: 200}}
 
   - id: us-ffiec-nic
     name: "FFIEC National Information Center bank structure data (Federal Reserve)"

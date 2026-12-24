@@ -376,3 +376,18 @@ sources:
     # Pending: a licence applied for; Not Active: the licence lapsed or was cancelled, which says nothing about whether
     # the company still exists. A record with no status word (".." in the file) gets unknown too.
     unknown: [Pending, Not Active]
+
+  au-acnc:                     # lc_ingest.bulk_batch12: the dataset lists only charities on the register
+    active: [Registered charity]
+
+  nz-charities:                # lc_ingest.bulk_batch12 builds one of these from the deregistration date when the
+                               # service gives no status field (an assumption until the first trial run)
+    active: [Registered]
+    inactive: [Deregistered]   # as gb-ccew: a deregistered charity may still exist, no longer as a charity
+
+  gb-govuk-orgs:               # GOV.UK's govuk_status, and "closed: <govuk_closed_status>" for a closed body
+    active: [live, exempt, transitioning, joining]
+    merged: ["closed: merged", "closed: replaced", "closed: changed_name"]
+    dissolved: ["closed: split", "closed: no_longer_exists"]
+    inactive: ["closed: left_gov", "closed: devolved"]   # still exists, outside central government
+    unknown: [closed]          # closed, no reason given
