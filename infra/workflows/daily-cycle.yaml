@@ -273,6 +273,7 @@ main:
         - ingest-gb-fts
         - ingest-gb-govuk
         - ingest-de-or
+        - ingest-ca-odbus
         steps:
         - trial_run:
             try:
