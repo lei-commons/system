@@ -89,6 +89,12 @@ registry_hosts:
   # 2026-12-23: both are owner-supplied now (data-downloads).
   - dataset.gov.md
   - www.datos.gov.co
+  # With the sources the owner approved on 2026-11-22 and asked to bring to trial on 2026-12-24 (system PR "trials:
+  # ACNC, New Zealand charities, GOV.UK organisations"): New Zealand's Charities Register OData service (nz-charities,
+  # keyless, pages of JSON) and GOV.UK's organisations API (gb-govuk-orgs, pages of 20). The ACNC register (au-acnc)
+  # is on data.gov.au, already listed.
+  - www.odata.charities.govt.nz
+  - www.gov.uk
   - index.commoncrawl.org
   - data.commoncrawl.org
 

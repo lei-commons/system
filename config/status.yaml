@@ -370,3 +370,18 @@ sources:
 
   gb-find-a-tender:            # notices don't state a status; a body in a 2021 notice may since have been abolished
     unknown: [Not stated in procurement notices]
+
+  au-acnc:                     # lc_ingest.bulk_batch12: the dataset lists only charities on the register
+    active: [Registered charity]
+
+  nz-charities:                # lc_ingest.bulk_batch12 builds one of these from the deregistration date when the
+                               # service gives no status field (an assumption until the first trial run)
+    active: [Registered]
+    inactive: [Deregistered]   # as gb-ccew: a deregistered charity may still exist, no longer as a charity
+
+  gb-govuk-orgs:               # GOV.UK's govuk_status, and "closed: <govuk_closed_status>" for a closed body
+    active: [live, exempt, transitioning, joining]
+    merged: ["closed: merged", "closed: replaced", "closed: changed_name"]
+    dissolved: ["closed: split", "closed: no_longer_exists"]
+    inactive: ["closed: left_gov", "closed: devolved"]   # still exists, outside central government
+    unknown: [closed]          # closed, no reason given
