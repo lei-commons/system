@@ -126,7 +126,9 @@ FAILED_OUTCOMES = ("denied", "held")  # a trial run that ended without measuring
 # run waits, cleanly. It isn't the source failing, so it never counts towards a trial's failed days, and the job
 # exits 0. The Data sources page shows "not set" and the waiting run until the owner sets it.
 # A gateway from before sftp_hosts (its deploy still under way when the job's first run starts) waits the same way.
-WAITING_RULES = ("sftp-credential-missing", "sftp-not-served")
+# So does a gateway that can't read the credential yet (its access comes with the bootstrap rerun: the first run of
+# 2026-12-24 started before it, PermissionDenied).
+WAITING_RULES = ("sftp-credential-missing", "sftp-not-served", "credential-unreadable")
 # The last login's result for a source with a credential, from the rule its run ended with (or a run that measured).
 LOGIN_RESULT = {"sftp-credential-missing": "missing", "sftp-login-refused": "refused"}
 
@@ -136,10 +138,14 @@ def settle(source: str, outcome: str, ended: dict):
     sftp:// yet) becomes ``waiting``, with an event saying so; any other outcome is left as it is."""
     if outcome != "denied" or ended.get("rule") not in WAITING_RULES:
         return outcome, None
-    missing = ended.get("rule") == "sftp-credential-missing"
-    return "waiting", {"event": "waiting-for-credential" if missing else "waiting-for-gateway", "source": source,
-                       "why": "the owner hasn't set its credential on the admin page (Data sources) yet" if missing
-                       else "the gateway doesn't serve sftp:// yet (its deploy may still be under way)"}
+    rule = ended.get("rule")
+    event, why = {
+        "sftp-credential-missing": ("waiting-for-credential",
+                                    "the owner hasn't set its credential on the admin page (Data sources) yet"),
+        "credential-unreadable": ("waiting-for-credential-access",
+                                  "the gateway can't read the credential yet (the bootstrap rerun gives it access)"),
+    }.get(rule, ("waiting-for-gateway", "the gateway doesn't serve sftp:// yet (its deploy may still be under way)"))
+    return "waiting", {"event": event, "source": source, "why": why}
 
 
 def note_login(source: str, store, outcome: str, ended: dict, now: str = None, log=log) -> None:
