@@ -156,6 +156,8 @@ upstream_timeouts:
   data.pa.gov: 180
   # Czechia's RES file (cz-csu-res): the server stalls mid-file; three transfers broke off on 2026-12-06/07.
   opendata.csu.gov.cz: 180
+  # Poland's KRS API (pl-krs): its trial's first request timed out at the default 30 s on 2026-12-24.
+  api-krs.ms.gov.pl: 120
 
 crawler_policy:
   methods: [GET, HEAD]
