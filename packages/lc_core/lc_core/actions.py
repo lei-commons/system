@@ -29,6 +29,10 @@ RETRY_ACTION = "source-retry"
 # snapshot, DeDi, the API and the site read; licence pass-through §3.2).
 LICENCE_ACTION = "licence-edit"
 EDIT_ACTIONS = ("source-add", "source-edit", "source-remove", "source-hint", LICENCE_ACTION)
+# credential-set:<source>: the owner enters the login or key a source declares (config/sources.yaml ``credential``;
+# lc_core.credentials). Stored in Secret Manager as a new version, never in a repository or a log (owner decision
+# 2026-12-24; Article 2.2: entered and approved by the owner on the admin page).
+CREDENTIAL_ACTION = "credential-set"
 # Tools: one-off runs with their command overridden (they replaced the gateway-probe and load-test workflows when
 # GitHub lost its manual triggers, 2026-11-21). probe:<https URL> asks a source for its first kilobyte through the
 # gateway (allow-list, pacing, fixed address; ingest_gleif.probe); load-test:<records>:<seconds> builds a synthetic
@@ -147,6 +151,13 @@ def known(sources: list, action: str, registry: list = ()) -> bool:
         return True
     if kind in SOURCE_ACTIONS or (kind in EDIT_ACTIONS and kind != "source-add"):
         return name in {s["id"] for s in registry}
+    if kind == CREDENTIAL_ACTION:  # only a source that declares a credential
+        from .credentials import Invalid, declaration
+
+        try:
+            return any(s["id"] == name and declaration(s) is not None for s in registry)
+        except Invalid:
+            return False
     if kind == RETRY_ACTION:  # only a source on trial can be marked invalid
         return name in {s["id"] for s in registry if (s.get("pipeline") or {}).get("stage") == "trial"}
     if kind == "run":

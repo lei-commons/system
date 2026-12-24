@@ -1,7 +1,8 @@
 """Owner actions taken inline on the site's pages (Data sources, System).
 
 POST /api/v1/admin/act with a JSON body {action, reason, code}, plus ``fields`` (a source's
-attributes) or ``hint`` (a suggestion for Claude) for changes to the registry. Accepted only when:
+attributes) or ``hint`` (a suggestion for Claude) for changes to the registry, or ``credential``
+(a source's login or key; lc_core.credentials: stored in Secret Manager only, never logged). Accepted only when:
 - the request carries the owner's IAP login (checked by the server first);
 - the browser marks it same-origin (Sec-Fetch-Site), with a JSON body, so no
   other site and no plain HTML form can send it;
@@ -43,7 +44,7 @@ class OwnerActions:
         try:
             data = json.loads(body)
             action, reason, code = str(data.get("action", "")), str(data.get("reason", "")), str(data.get("code", ""))
-            extra = {k: data[k] for k in ("fields", "hint") if k in data}
+            extra = {k: data[k] for k in ("fields", "hint", "credential") if k in data}
         except (ValueError, AttributeError, TypeError):
             return Outcome(400, "The request isn't valid JSON.")
         try:

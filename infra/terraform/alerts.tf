@@ -79,8 +79,9 @@ resource "google_monitoring_alert_policy" "checkin_not_started" {
 # Every request the conduct gateway refuses by policy, except while the system is paused.
 # Policy refusals only: not a site timing out (upstream-error) or a request waiting its turn (rate-limited).
 resource "google_logging_metric" "gateway_denials" {
-  name   = "lc_gateway_denials"
-  filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"conduct-gateway\" AND jsonPayload.allowed=false AND NOT jsonPayload.rule=\"system-not-running\" AND NOT jsonPayload.rule=\"upstream-error\" AND NOT jsonPayload.rule=\"rate-limited\""
+  name = "lc_gateway_denials"
+  # Nor a source waiting for the owner's credential, or a refused SFTP login (its own alert below).
+  filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"conduct-gateway\" AND jsonPayload.allowed=false AND NOT jsonPayload.rule=\"system-not-running\" AND NOT jsonPayload.rule=\"upstream-error\" AND NOT jsonPayload.rule=\"rate-limited\" AND NOT jsonPayload.rule=\"sftp-credential-missing\" AND NOT jsonPayload.rule=\"sftp-login-refused\""
 
   metric_descriptor {
     metric_kind = "DELTA"
@@ -110,6 +111,38 @@ resource "google_monitoring_alert_policy" "gateway_denied" {
 
   documentation {
     content   = "Something asked the conduct gateway for a request the conduct rules don't allow (constitution Article 2). Check the gateway's logs for the rule and the actor."
+    mime_type = "text/markdown"
+  }
+}
+
+# A source refused the owner-entered SFTP login three times in a row (conduct_proxy/sftp.py logs sftp-login-refused,
+# with the source and host; the host then gets the pause after an error). Owner decision 2026-12-24: tell the owner to
+# check the source's site and correct the credential on the admin page. At most one email an hour.
+resource "google_monitoring_alert_policy" "sftp_login_refused" {
+  display_name          = "lei-commons: a source refused its SFTP login"
+  combiner              = "OR"
+  notification_channels = [google_monitoring_notification_channel.owner.id]
+
+  conditions {
+    display_name = "SFTP login refused three times"
+    condition_matched_log {
+      filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"conduct-gateway\" AND jsonPayload.event=\"sftp-login-refused\""
+      label_extractors = {
+        source = "EXTRACT(jsonPayload.source)"
+        host   = "EXTRACT(jsonPayload.host)"
+      }
+    }
+  }
+
+  alert_strategy {
+    notification_rate_limit {
+      period = "3600s"
+    }
+    auto_close = "86400s"
+  }
+
+  documentation {
+    content   = "A source refused the SFTP login three times in a row (source $${log.extracted_label.source}, host $${log.extracted_label.host}). Check the source's site for its current published login, and correct the credential on the admin page: Data sources, the source, Replace credential (a fresh authenticator code). The next run uses it."
     mime_type = "text/markdown"
   }
 }

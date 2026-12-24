@@ -282,6 +282,53 @@ function licenceButton(s, d, reload) {
     } };
 }
 
+// ---- a source's credential (owner decision 2026-12-24; lc_core.credentials) ----
+// A source that declares one (an SFTP login, an API key) is given it here: stored in Secret Manager as a new version,
+// never in a repository or a log, and never shown again. The page shows only whether it is set, since when, and the
+// last login's result.
+const FIELD_LABEL = { username: "Username", password: "Password", key: "Key" };
+const SECRET_FIELDS = new Set(["password", "key"]);
+const LOGIN = { ok: ["good", "Last login worked"], refused: ["bad", "Last login was refused: check the source's site and set the credential again"],
+  missing: ["warn", "Waiting: the job found no credential set"] };
+
+function credentialBox(s) {
+  const c = s.credential;
+  if (!c) return null;
+  const login = c.lastLogin && LOGIN[c.lastLogin.result];
+  return h("div", { class: "hint-box" }, h("strong", {}, `Credential (${c.kind})`),
+    h("span", { class: "muted" }, c.error ? ` · its state can't be read right now (${c.error})`
+      : c.set ? ` · set on ${when(c.setOn)} (version ${c.version})` : " · not set: the job waits until you set it"),
+    login ? h("div", {}, h("span", { class: `pill ${login[0]}` }, login[1]), h("span", { class: "muted" }, ` · ${when(c.lastLogin.at)}`)) : null);
+}
+
+function credentialButton(s, reload) {
+  const c = s.credential;
+  if (!c) return null;
+  return { label: c.set ? "Replace credential" : "Set credential", tone: c.set ? "" : "primary",
+    help: "Stored in Secret Manager only; never shown again, never logged", open: (panel) => {
+      const els = {};
+      const grid = h("div", { class: "edit-grid" }, ...c.fields.map((f) => {
+        els[f] = h("input", { name: `credential-${f}`, type: SECRET_FIELDS.has(f) ? "password" : "text", maxlength: 512,
+          autocomplete: "off", spellcheck: "false", "aria-label": FIELD_LABEL[f] || f });
+        return h("label", {}, FIELD_LABEL[f] || f, els[f]);
+      }));
+      codeForm(panel, { title: `Data sources ▸ ${s.name} ▸ ${c.set ? "Replace" : "Set"} credential`,
+        help: "As the source publishes it. Saved as a new version in Secret Manager; the decision log records that you set it, "
+          + "never the values.",
+        fields: [grid], action: `credential-set:${s.id}`, confirmLabel: "Save (needs a fresh authenticator code)",
+        reasonOptional: true, reasonHint: "Why? (optional; e.g. 'as published on the source's download page')",
+        onDone: () => { for (const el of Object.values(els)) el.value = ""; reload(); },
+        collect: () => {
+          const credential = {};
+          for (const f of c.fields) {
+            if (!els[f].value.trim()) return `Enter the ${(FIELD_LABEL[f] || f).toLowerCase()}.`;
+            credential[f] = els[f].value;
+          }
+          return { credential };
+        } });
+    } };
+}
+
 function removeButton(s, reload) {
   if (!s.removable) return null;
   return { label: "Remove", tone: "danger", help: "Take it off the list", open: (panel) => codeForm(panel, {
@@ -312,7 +359,8 @@ function row(s, d, reload) {
   const ap = s.approval || {};
   const o = s.owner || {};
   const held = s.records && ap.status !== "approved";
-  const extra = [...(s.editable ? [editButton(s, d, reload), hintButton(s, d, reload), removeButton(s, reload)] : []),
+  const extra = [credentialButton(s, reload),
+    ...(s.editable ? [editButton(s, d, reload), hintButton(s, d, reload), removeButton(s, reload)] : []),
     licenceButton(s, d, reload)].filter(Boolean);
   const L = s.licenceRecord;
   const waiting = L && L.notCopied ? L.notCopied.length : 0;
@@ -342,6 +390,7 @@ function row(s, d, reload) {
     o.hint ? h("div", { class: "hint-box" }, h("strong", {}, "Your suggestion for Claude"),
       h("span", { class: "muted" }, ` · ${when(o.hint_at)}`), h("div", { class: "hint-text" }, o.hint)) : null,
     validityBox(s),
+    credentialBox(s),
     held ? h("p", { class: "held" }, "Records are kept in the private store and ledger, but left out of the snapshot, database and site while this source isn't approved.") : null,
     h("div", { class: "decision muted" }, ap.decided ? `Last decision: ${ap.status} by ${ap.by} on ${when(ap.at)}${ap.reason ? " · “" + ap.reason + "”" : ""}`
       : `Starting status: ${ap.status}${ap.reason ? " · " + ap.reason : ""}`,

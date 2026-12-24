@@ -22,6 +22,7 @@ It is not a `CONNECT` proxy, because a tunnel would hide everything but the host
 | registry | `registry_hosts` | GET, HEAD | refused | no: published for programmatic use | 1 req/s per host |
 | owner-key | `owner_key_hosts` | GET, HEAD, POST | forwarded | no | 1 req/s per host |
 | model | `model_hosts` | POST | forwarded | no | none: our own Vertex AI quota |
+| sftp | `sftp_hosts` | GET (a file, or a listing for a path ending in `/`), HEAD | the login the owner entered on the admin page, read from Secret Manager; never in config, never the caller's | no: published for programmatic use | 1 req/s per host, one session at a time |
 
 For all traffic:
 
@@ -35,6 +36,29 @@ For all traffic:
 - A config that would weaken Article 2 refuses to load, and the gateway will not start.
 
 Every decision is one JSON line on stdout, for the security agent. Query strings and headers are never logged, because they can hold credentials.
+
+## SFTP (`sftp_hosts`)
+
+A few official sources publish their bulk files only over SFTP, with a login they give everyone on their own public download page (owner decisions 2026-12-24, Florida's Division of Corporations). The gateway makes the SFTP connection itself (`conduct_proxy/sftp.py`), so jobs still reach nothing but the gateway and never hold the login.
+
+The login is never in a repository. The owner enters it on the admin page (Data sources, "Set credential", with IAP re-authentication and a fresh code, as Article 2.2 asks), and it is stored in Secret Manager as `source-credential-<id>` (`lc_core.credentials`). `sftp_hosts` names only which credential to use. When a session starts, the gateway reads the credential (cached for a minute), and only for a source the owner has approved.
+
+- **No credential set:** the request is refused as `sftp-credential-missing`, and the job waits. The wait isn't counted as a failed trial day.
+- **Login refused:** the gateway tries three times in all, 10 and 30 s apart, re-reading the credential each time, while it holds the host's turn. It then logs `sftp-login-refused` with the source and host, which emails the owner (`infra/terraform/alerts.tf`), and the host gets the usual 120 s pause after an error.
+
+A job asks like this:
+
+```
+GET /fetch
+X-LC-Target: sftp://sftp.floridados.gov/doc/quarterly/cor/
+```
+
+- Only hosts in `sftp_hosts`, on their configured port, under their listed directories. `..`, `.`, queries and credentials in the URL are refused.
+- Read only. A path ending in `/` returns the directory listing as JSON (`name`, `size`, `mtime`, `dir`), a file path streams the file (`X-LC-Upstream-Length` carries its size, and a short transfer is cut), and HEAD returns the size. The client wrapper offers nothing but list, stat and open-for-reading.
+- Paths are taken relative to the directory the login lands in.
+- The connection is pinned to the checked public address. The server's host key is logged on every session (event `sftp-session`) and checked against `host_key_sha256` once that is set.
+- Same pacing as registry hosts: one session at a time per host, then the pause. Every request is logged like any other, and the login never is.
+- No network change is needed. The gateway's own network (`egress.tf`) leaves through Cloud NAT on any port, and the jobs' network stays sealed.
 
 ## Running
 

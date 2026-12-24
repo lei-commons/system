@@ -77,6 +77,17 @@ change it.
 Break glass: the owner, with their own Google account, can add a new version of the secret in the Cloud
 console (for example `pending:<new base32 key>` to start over), then set it up on the Second factor page.
 
+## A source's credential
+
+Some sources need a login or key that the publisher gives out, such as Florida's SFTP login, published on its download page. Such a source declares it in `config/sources.yaml` as `credential: {kind: sftp-login | api-key, fields: [...]}`. Its card on Data sources then shows the credential's state and a **Set credential** button (**Replace credential** once one is set), which asks for the fields and a fresh code (owner decision 2026-12-24; Article 2.2).
+
+- **Where the values go:** Secret Manager only, as a new version of `source-credential-<id>` (created by the bootstrap; `infra/terraform/credentials.tf`). They never go to a repository, the control bucket, the decision log or the site's log.
+- **What the page shows:** never the values again. It shows whether a credential is set, since when and which version, plus the last login's result, which the job writes beside its store as `credential.json`: ok, refused, or missing (waiting).
+- **What the decision log records:** who set it, when, the source, the fields' names and the secret version.
+- **Who may use it:** the site may add versions and read metadata; only the conduct gateway may read a value. Jobs never hold one.
+- **Before it is set:** the source's runs wait (`waiting-for-credential`), and no failed trial day is counted.
+- **When the source refuses it three times:** the owner gets an email, "a source refused its SFTP login", with the source and host. Check the source's site and replace the credential here.
+
 ## Changing the settings
 
 Edit `admin` in config/site.yaml (method, maximum age, paths) through a pull request; the owner's bootstrap

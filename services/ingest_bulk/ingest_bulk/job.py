@@ -122,6 +122,41 @@ def run(profile: Profile, gateway, store, today=None, gate=None, allowlist=None,
 
 
 FAILED_OUTCOMES = ("denied", "held")  # a trial run that ended without measuring; an exception counts too
+# A source whose owner-entered credential isn't set yet (lc_core.credentials; the gateway refuses with this rule): the
+# run waits, cleanly. It isn't the source failing, so it never counts towards a trial's failed days, and the job
+# exits 0. The Data sources page shows "not set" and the waiting run until the owner sets it.
+# A gateway from before sftp_hosts (its deploy still under way when the job's first run starts) waits the same way.
+WAITING_RULES = ("sftp-credential-missing", "sftp-not-served")
+# The last login's result for a source with a credential, from the rule its run ended with (or a run that measured).
+LOGIN_RESULT = {"sftp-credential-missing": "missing", "sftp-login-refused": "refused"}
+
+
+def settle(source: str, outcome: str, ended: dict):
+    """(outcome, event): a run refused only because its credential isn't set yet (or the gateway doesn't serve
+    sftp:// yet) becomes ``waiting``, with an event saying so; any other outcome is left as it is."""
+    if outcome != "denied" or ended.get("rule") not in WAITING_RULES:
+        return outcome, None
+    missing = ended.get("rule") == "sftp-credential-missing"
+    return "waiting", {"event": "waiting-for-credential" if missing else "waiting-for-gateway", "source": source,
+                       "why": "the owner hasn't set its credential on the admin page (Data sources) yet" if missing
+                       else "the gateway doesn't serve sftp:// yet (its deploy may still be under way)"}
+
+
+def note_login(source: str, store, outcome: str, ended: dict, now: str = None, log=log) -> None:
+    """For a source that declares a credential: write its last login's result (ok, refused, missing) beside its
+    store, for the admin page. Never a value. Never raises."""
+    from lc_core.approvals import registry
+    from lc_core.credentials import STATUS_NAME, declaration
+
+    try:
+        spec = next((declaration(s) for s in registry() if s.get("id") == source), None)
+        if not spec:
+            return
+        result = LOGIN_RESULT.get(ended.get("rule")) or ("ok" if outcome in ("done", "already-done") else None)
+        if result:
+            store.write_json(STATUS_NAME, {"lastLogin": {"result": result, "at": now or _now()}})
+    except Exception as exc:  # noqa: BLE001
+        log({"event": "login-status-unwritten", "source": source, "error": type(exc).__name__})
 
 
 def _now() -> str:
@@ -217,6 +252,10 @@ def main() -> int:
 
         with lease(client.bucket(bucket), profile.job):
             outcome = run(profile, gateway, store, allowlist=allowlist, log=logged)
+        note_login(profile.source, store, outcome, ended, log=record)
+        outcome, waiting_event = settle(profile.source, outcome, ended)
+        if waiting_event:
+            record(waiting_event)
         health.note(store, outcome=outcome, log=record)  # a browser fallback reads it (ingest_browser)
         if profile.tidy:  # an owner-supplied source: its processed bundles go (lc_ingest.owner_supplied)
             profile.tidy(client.bucket(bucket), profile.source, store.read_manifest()["processed"],
@@ -239,7 +278,7 @@ def main() -> int:
         raise
     finally:
         record.write(client.bucket(log_bucket_name(bucket)))
-    return 0 if outcome in ("done", "already-done", "halted", "busy") else 1
+    return 0 if outcome in ("done", "already-done", "halted", "busy", "waiting") else 1
 
 
 if __name__ == "__main__":

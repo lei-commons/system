@@ -58,6 +58,15 @@ class GoogleReader:
         blob = self._storage.bucket(self.buckets[bucket]).blob(name)
         return blob.download_as_text() if blob.exists() else None
 
+    def credential_status(self, source: str) -> dict:
+        """Whether the owner has set the source's credential, since when and its version: Secret Manager's metadata
+        only (the site may add versions and list them, never read one; lc_core.credentials)."""
+        from lc_core.credentials import SecretStore
+
+        if not hasattr(self, "_credentials"):
+            self._credentials = SecretStore(self.project)
+        return self._credentials.status(source)
+
 
 def _try(fn, default=None):
     try:
@@ -170,6 +179,7 @@ class SystemView:
         for a in source_catalogue(entries, statuses, invalid) if not decisions_error else []:
             actions.setdefault(a["id"].split(":", 1)[1], []).append(a)
         editable = not edits_error
+        needs = credential_needs(base)
         rows = []
         for s in entries:
             pipeline = s.get("pipeline") or {}
@@ -190,7 +200,8 @@ class SystemView:
                            "stage": pipeline.get("stage"), "validity": validity.get(s["id"]),
                            "actions": actions.get(s["id"], []), "owner": s.get("owner") or {},
                            "editable": editable, "removable": editable and not remove_blocked, "removeBlocked": remove_blocked,
-                           "licenceRecord": licences["sources"].get(s["id"])})
+                           "licenceRecord": licences["sources"].get(s["id"]),
+                           "credential": self._credential(s["id"], needs.get(s["id"]), pipeline)})
         counts = {k: sum(1 for x in rows if x["approval"]["status"] == k) for k in ("approved", "denied", "pending")}
         counts["invalid"] = len(invalid)
         review = sum(1 for x in rows if x["approval"]["status"] == "pending"
@@ -204,6 +215,21 @@ class SystemView:
                 "choices": {"access": source_edits.ACCESS, "method": source_edits.METHOD, "cadence": source_edits.CADENCE,
                             "risk": source_edits.RISK},
                 "licence": {k: v for k, v in licences.items() if k != "sources"}}
+
+    def _credential(self, source: str, spec, pipeline: dict):
+        """A source's credential, as the Data sources page shows it: its kind and fields, whether it is set and since
+        when, and the last login's result (the job's credential.json). Never a value."""
+        if not spec:
+            return None
+        from lc_core.credentials import STATUS_NAME
+
+        status, error = _try(lambda: self._reader.credential_status(source))
+        prefix = f"trials/{source}" if pipeline.get("stage") == "trial" else pipeline.get("store")
+        login = None
+        if prefix:
+            report, _ = _try(lambda: self._reader.bucket_json("data", f"{prefix}/{STATUS_NAME}"))
+            login = (report or {}).get("lastLogin")
+        return {**spec, **(status or {"set": None, "version": None, "setOn": None}), "error": error, "lastLogin": login}
 
     def _feed(self, r) -> list:
         """The newest decisions from the jobs' run objects, today's and yesterday's, newest first."""
@@ -318,6 +344,21 @@ class SystemView:
             "agents": [{"role": role, "status": IDLE, "note": "not running: agents are off until the owner switches them on"}
                        for role in AGENT_ROLES],
         }
+
+
+def credential_needs(base: list) -> dict:
+    """{source id: credential declaration} from the registry; a malformed declaration is left out (and fails CI)."""
+    from lc_core.credentials import Invalid, declaration
+
+    out = {}
+    for s in base:
+        try:
+            spec = declaration(s)
+        except Invalid:
+            continue
+        if spec:
+            out[s["id"]] = spec
+    return out
 
 
 def licence_view(reader, base: list) -> dict:

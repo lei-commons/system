@@ -45,6 +45,7 @@ sensitive_paths:
   - "packages/lc_core/lc_core/approval_rules.py"
   - "packages/lc_core/lc_core/source_edits.py"
   - "packages/lc_core/lc_core/licence_edits.py"
+  - "packages/lc_core/lc_core/credentials.py"   # owner-entered source credentials (Secret Manager)
   - "services/site/lc_site/server.py"
   - "services/site/lc_site/actions.py"
   - "services/site/lc_site/second_factor.py"
