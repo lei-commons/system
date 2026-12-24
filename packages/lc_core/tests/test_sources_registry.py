@@ -94,3 +94,19 @@ def test_the_real_registry_keeps_new_sources_on_trial():
     on_trial = {p["id"] for p in trials()}
     assert not on_trial & {p["id"] for p in merge_order()}
     assert all(p["stage"] == "trial" for p in trials())
+
+
+def test_an_announced_outage_holds_the_source_until_its_date(tmp_path):
+    import datetime
+
+    import pytest
+
+    from lc_core.sources import unavailable
+    path = tmp_path / "sources.yaml"
+    path.write_text('sources:\n  - id: x\n    unavailable: {until: "2027-01-04", why: "down for maintenance"}\n'
+                    '  - id: y\n    unavailable: {until: "2027-01-04"}\n  - id: z\n', encoding="utf-8")
+    assert unavailable("x", datetime.date(2026, 12, 25), path) == {"until": "2027-01-04", "why": "down for maintenance"}
+    assert unavailable("x", datetime.date(2027, 1, 4), path) is None  # back on its date: the job asks again
+    assert unavailable("z", datetime.date(2026, 12, 25), path) is None
+    with pytest.raises(ValueError):
+        unavailable("y", datetime.date(2026, 12, 25), path)  # an outage always says why

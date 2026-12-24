@@ -106,6 +106,29 @@ def names(path=None) -> dict:
     return {p["records_as"]: p["label"] for p in pipelines(path)}
 
 
+def unavailable(source_id: str, today, path=None):
+    """The source's announced outage (``unavailable: {until, why}`` on its registry entry) if ``today`` is before
+    ``until``, else None. A job whose source is unavailable doesn't ask its host at all: it logs
+    ``source-unavailable`` and ends cleanly, which neither fails the cycle nor counts as a trial's failed day.
+    Set when a publisher announces its service is down (data.gov.au, 2026-12-24: "back online from 9am
+    4 January 2027"), and removed, or simply left to expire, once it is back."""
+    import datetime as _dt
+
+    data = yaml.safe_load(Path(_path(path)).read_text(encoding="utf-8"))
+    source = next((s for s in data.get("sources", []) if s.get("id") == source_id), None)
+    entry = (source or {}).get("unavailable")
+    if not entry:
+        return None
+    until = entry.get("until")
+    if isinstance(until, str):
+        until = _dt.date.fromisoformat(until)
+    if not isinstance(until, _dt.date) or not str(entry.get("why") or "").strip():
+        raise ValueError(f"source {source_id}: unavailable needs until (a date) and why")
+    if today >= until:
+        return None
+    return {"until": until.isoformat(), "why": str(entry["why"]).strip()}
+
+
 DAILY_DIFFS = {"enabled": bool, "page": str, "section": str, "file_date_format": str, "max_per_run": int,
                "overlap_days": int}
 

@@ -726,6 +726,9 @@ sources:
     licence: CC-BY-3.0-AU
     cadence: monthly
     status: active
+    unavailable:  # data.gov.au is down "as part of precautionary measures" (owner, 2026-12-24): jobs leave it alone
+      until: "2027-01-04"
+      why: "data.gov.au is down until 9am 4 January 2027 (AEDT), as its notice says"
     url: https://www.data.gov.au/data/dataset/asic-companies
     terms_url: https://creativecommons.org/licenses/by/3.0/au/
     licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
@@ -1154,6 +1157,9 @@ sources:
     licence: "CC-BY-3.0-AU"
     cadence: weekly
     status: active
+    unavailable:  # data.gov.au is down "as part of precautionary measures" (owner, 2026-12-24): jobs leave it alone
+      until: "2027-01-04"
+      why: "data.gov.au is down until 9am 4 January 2027 (AEDT), as its notice says"
     url: https://abr.business.gov.au/Tools/BulkExtract
     terms_url: https://data.gov.au/data/dataset/abn-bulk-extract
     licence_record:  # licence pass-through §3.1, from this entry's licence, terms_url and attribution
@@ -2380,6 +2386,9 @@ sources:
     licence: "CC-BY-3.0-AU"
     cadence: weekly
     status: active
+    unavailable:  # data.gov.au is down "as part of precautionary measures" (owner, 2026-12-24): jobs leave it alone
+      until: "2027-01-04"
+      why: "data.gov.au is down until 9am 4 January 2027 (AEDT), as its notice says"
     url: https://data.gov.au/data/dataset/acnc-register
     terms_url: https://data.gov.au/data/dataset/acnc-register
     licence_record:  # licence pass-through §3.1, from the registry's licence and the owner's approval (2026-11-22)
