@@ -223,6 +223,7 @@ def main() -> int:
     from google.cloud import storage
 
     from lc_core.sources import stage as stage_of
+    from lc_core.sources import unavailable
     from lc_ingest import trials
 
     client = storage.Client()
@@ -239,6 +240,10 @@ def main() -> int:
     try:
         if on_trial and not trial_gate(profile.source, store, log=record):
             return 0  # marked invalid: not processed until the owner re-approves it (lc_core.validity)
+        down = unavailable(profile.source, date.today())
+        if down:  # the publisher announced an outage: its host is left alone, and nothing counts as a failure
+            record({"event": "source-unavailable", "source": profile.source, **down})
+            return 0
         if not on_trial:  # promoted (or never on trial): whatever a trial left is deleted, within a day of promotion
             deleted = trials.remove(client.bucket(bucket), profile.source)
             if deleted:
