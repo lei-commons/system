@@ -92,8 +92,9 @@ class ReadOnly:
 class Session:
     """One login: the transport, the read-only client and the server's key fingerprint. Close it when done."""
 
-    def __init__(self, transport, client, key_fingerprint: str):
+    def __init__(self, transport, client, key_fingerprint: str, banner: str = ""):
         self._transport, self.fs, self.key_fingerprint = transport, ReadOnly(client), key_fingerprint
+        self.banner = " ".join((banner or "").split())[:80]  # the server's SSH version string, for the session event
 
     def close(self):
         try:
@@ -115,18 +116,45 @@ def paramiko_connect(host: str, ip: str, port: int, username: str, password: str
         if host_key_sha256 and seen != host_key_sha256.removeprefix("SHA256:"):
             raise SftpError(502, "sftp-host-key-mismatch", f"{host} presented host key SHA256:{seen}, not the pinned one")
         try:
-            transport.auth_password(username, password)
+            login(transport, username, password)
         except paramiko.AuthenticationException as exc:
             raise SftpError(502, "sftp-login-refused", f"{host} refused the published login") from exc
         client = paramiko.SFTPClient.from_transport(transport)
         client.get_channel().settimeout(timeout)
-        return Session(transport, client, seen)
+        return Session(transport, client, seen, getattr(transport, "remote_version", "") or "")
     except SftpError:
         transport.close()
         raise
     except (OSError, paramiko.SSHException) as exc:
+        banner = getattr(transport, "remote_version", "") or ""
         transport.close()
-        raise SftpError(502, "upstream-error", type(exc).__name__) from exc
+        raise SftpError(502, "upstream-error", describe(exc, banner)) from exc
+
+
+def describe(exc: Exception, banner: str = "") -> str:
+    """Why a connection failed, for the events: the error's type and message (paramiko's say which step failed,
+    e.g. "Error reading SSH protocol banner" or "Incompatible ssh peer (no acceptable kex algorithm)"), and the
+    server's own banner if it sent one. Neither ever holds the login: it is never part of an error's text."""
+    text = " ".join(str(exc).split())[:200]
+    out = f"{type(exc).__name__}: {text}" if text else type(exc).__name__
+    return out + (f" (server: {' '.join(banner.split())[:80]})" if banner else "")
+
+
+def login(transport, username: str, password: str) -> None:
+    """Password login, or keyboard-interactive with the same password when that is all the server offers (many
+    managed file-transfer servers do): every prompt that hides its answer gets the password, any other the
+    username. Raises paramiko's AuthenticationException when the server refuses it."""
+    import paramiko
+
+    try:
+        transport.auth_password(username, password)
+    except paramiko.BadAuthenticationType as exc:
+        if "keyboard-interactive" not in (exc.allowed_types or []):
+            raise
+
+        def answer(_title, _instructions, prompts):
+            return [username if echo else password for _prompt, echo in prompts]
+        transport.auth_interactive(username, answer)
 
 
 class SecretCredentials:

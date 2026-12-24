@@ -208,6 +208,8 @@ def test_a_gateway_from_before_sftp_makes_the_run_wait_too():
         fl_locate(OldGateway())
     assert exc.value.rule == "sftp-not-served"
     assert settle("us-fl-dos", "denied", {"rule": "sftp-not-served"})[0] == "waiting"
+    outcome, event = settle("us-fl-dos", "denied", {"rule": "credential-unreadable"})  # before the bootstrap rerun
+    assert outcome == "waiting" and event["event"] == "waiting-for-credential-access"
 
 
 def test_a_refused_login_is_a_real_failure():

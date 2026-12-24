@@ -406,3 +406,46 @@ def test_writes_never_reach_the_server(env):
     for method in ("PUT", "DELETE", "POST"):
         assert call(port, DIR + "cordata.zip", method)[0] == 403
     assert fake.logins == []
+
+
+def test_a_failed_connection_says_which_step_failed_and_the_servers_banner():
+    from conduct_proxy.sftp import describe
+    paramiko = pytest.importorskip("paramiko")
+    assert describe(paramiko.SSHException("Error reading SSH protocol banner")) == \
+        "SSHException: Error reading SSH protocol banner"
+    assert describe(paramiko.SSHException("Incompatible ssh peer (no acceptable kex algorithm)"), "SSH-2.0-Server 1.0") \
+        == "SSHException: Incompatible ssh peer (no acceptable kex algorithm) (server: SSH-2.0-Server 1.0)"
+    assert describe(OSError()) == "OSError"
+
+
+class InteractiveOnly:
+    """A transport that refuses password logins and offers keyboard-interactive only."""
+
+    def __init__(self):
+        self.prompts_answered = None
+
+    def auth_password(self, username, password):
+        import paramiko
+        raise paramiko.BadAuthenticationType("Bad authentication type", ["publickey", "keyboard-interactive"])
+
+    def auth_interactive(self, username, handler):
+        self.prompts_answered = handler("", "", [("Username: ", True), ("Password: ", False)])
+
+
+def test_keyboard_interactive_is_used_when_the_server_offers_only_that():
+    from conduct_proxy.sftp import login
+    pytest.importorskip("paramiko")
+    t = InteractiveOnly()
+    login(t, FAKE_LOGIN["username"], FAKE_LOGIN["password"])
+    assert t.prompts_answered == [FAKE_LOGIN["username"], FAKE_LOGIN["password"]]
+
+
+def test_a_server_offering_neither_password_nor_interactive_refuses_the_login():
+    from conduct_proxy.sftp import login
+    paramiko = pytest.importorskip("paramiko")
+
+    class KeysOnly(InteractiveOnly):
+        def auth_password(self, username, password):
+            raise paramiko.BadAuthenticationType("Bad authentication type", ["publickey"])
+    with pytest.raises(paramiko.AuthenticationException):
+        login(KeysOnly(), "u", "p")

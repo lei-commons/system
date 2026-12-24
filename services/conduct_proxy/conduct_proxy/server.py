@@ -338,6 +338,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._refuse(*refused, d)
             # The server's key, each connection, so it can be pinned (host_key_sha256) after the first run.
             gw.log({"ts": time.time(), "event": "sftp-session", "host": d.host, "hostKey": f"SHA256:{session.key_fingerprint}",
+                    "server": session.banner,
                     "actor": (self.headers.get("X-LC-Actor") or "unknown")[:80]})
             if d.target.endswith("/"):
                 body = listing(session.fs, path)
