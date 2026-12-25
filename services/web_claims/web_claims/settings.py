@@ -50,11 +50,13 @@ class Settings:
     max_model_chars: int
     run_minutes: int
     workers: int
+    request_timeout_seconds: int
     max_model_usd_per_run: float
     max_model_usd_total: float
     max_model_errors_in_a_row: int
     sample: int
     precision_bar: float
+    models_enabled: bool                  # false: no maker or checker, website claims by rules only
     maker: Model
     checker: Model
 
@@ -123,6 +125,9 @@ def parse(cfg: dict, models: dict) -> Settings:
     for country, tlds in domains.items():
         if not COUNTRY.match(str(country)) or not isinstance(tlds, list) or not all(isinstance(t, str) and TLD.match(t) for t in tlds):
             raise SettingsError(f"discovery.country_domains.{country} must be a list of domain endings")
+    models_cfg = cfg.get("models")
+    if not isinstance(models_cfg, dict) or not isinstance(models_cfg.get("enabled"), bool):
+        raise SettingsError("models.enabled must be true or false")
     everywhere = disc.get("everywhere")
     if not isinstance(everywhere, list) or not all(isinstance(t, str) and TLD.match(t) for t in everywhere):
         raise SettingsError("discovery.everywhere must be a list of domain endings")
@@ -146,11 +151,13 @@ def parse(cfg: dict, models: dict) -> Settings:
         max_model_chars=_num(cfg, "pages.max_model_chars", 500, 50_000),
         run_minutes=_num(cfg, "run.minutes", 5, 1400),
         workers=_num(cfg, "run.workers", 1, 16),
+        request_timeout_seconds=_num(cfg, "run.request_timeout_seconds", 10, 600),
         max_model_usd_per_run=_num(cfg, "run.max_model_usd_per_run", 0, 40, float),
         max_model_usd_total=_num(cfg, "run.max_model_usd_total", 0, 1000, float),
         max_model_errors_in_a_row=_num(cfg, "run.max_model_errors_in_a_row", 1, 100),
         sample=_num(cfg, "report.sample", 0, 200),
         precision_bar=_num(cfg, "report.precision_bar", 0.5, 1.0, float),
+        models_enabled=models_cfg["enabled"],
         maker=_model(models, "maker"),
         checker=_model(models, "checker"),
     )

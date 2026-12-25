@@ -5,7 +5,8 @@ Each run (the daily cycle's last step):
 1. stops unless the system is running (the owner's control state), and takes the job's lease;
 2. picks the candidates once, from the published snapshot, and keeps the list for the pilot;
 3. goes on where the last run stopped, for at most run.minutes, a few records at a time (the gateway still asks
-   each Common Crawl host one request at a time, at most one a second);
+   each Common Crawl host one request at a time, at most one a second). The deadline also bounds every request and
+   retry wait (deadline.py): a record unfinished at the deadline stays pending, and the run saves and ends;
 4. saves its progress, the claims and the report under trials/web-claims/ in the data bucket, rewriting each
    object every run (so the trials/ lifecycle net never takes a live pilot's files), and logs counts only.
 
@@ -30,6 +31,7 @@ from lc_core.lease import Busy, lease
 
 from . import candidates as cand
 from . import commoncrawl, report
+from .deadline import Deadline, DeadlineGateway, PastDeadline
 from .models import ClaudeMaker, GeminiChecker, ModelError, Usage
 from .process import Context, process
 from .settings import load as load_settings
@@ -144,9 +146,11 @@ def run(store, snapshots, gateway, s, *, maker=None, checker=None, gate=lambda: 
                   allow_models=allow_models)
     started = clock()
     deadline = started + s.run_minutes * 60
+    if isinstance(gateway, DeadlineGateway):  # every request and retry wait from here on respects the deadline
+        gateway.deadline.set(deadline)
     log({"event": "web-claims-started", "pending": len(pending), "processed": len(results), "crawls": len(crawls),
          "models": bool(maker and checker)})
-    counts = {"done": 0, "modelErrors": 0, "fetchErrors": 0, "denied": 0}
+    counts = {"done": 0, "modelErrors": 0, "fetchErrors": 0, "denied": 0, "pastDeadline": 0}
     last_errors, stop, model_row, fetch_row, denied_row = {}, None, 0, 0, 0
     next_checkpoint = started + CHECKPOINT_SECONDS
     todo = iter(pending)
@@ -167,6 +171,9 @@ def run(store, snapshots, gateway, s, *, maker=None, checker=None, gate=lambda: 
                     results[record["id"]] = future.result()
                     counts["done"] += 1
                     model_row = fetch_row = denied_row = 0
+                except PastDeadline:  # unfinished at the deadline: pending for the next run, not an error
+                    counts["pastDeadline"] += 1
+                    stop = stop or "time"
                 except ModelError as exc:
                     counts["modelErrors"] += 1
                     model_row += 1
@@ -228,9 +235,13 @@ def main() -> int:
     outcome = "failed"
     try:
         s = load_settings()
-        gateway = Gateway(os.environ["LC_GATEWAY_URL"], COMPONENT)
-        maker = ClaudeMaker(s.maker, project)
-        checker = GeminiChecker(s.checker, project)
+        deadline = Deadline()
+        gateway = DeadlineGateway(Gateway(os.environ["LC_GATEWAY_URL"], COMPONENT, timeout=s.request_timeout_seconds,
+                                          sleep=deadline.sleep), deadline)
+        # models.enabled false (owner, 2026-12-25: the model stays off until the rule-based results are measured):
+        # no maker or checker, so no model call; website claims come from the rules alone.
+        maker = ClaudeMaker(s.maker, project) if s.models_enabled else None
+        checker = GeminiChecker(s.checker, project) if s.models_enabled else None
         with lease(data, "web-claims"):
             outcome = run(Store(data), Snapshots(client.bucket(os.environ["LC_SNAPSHOTS_BUCKET"])), gateway, s,
                           maker=maker, checker=checker, gate=lambda: require_running(COMPONENT), log=record,
