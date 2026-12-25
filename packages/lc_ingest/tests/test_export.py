@@ -157,7 +157,7 @@ def test_big_change_files_are_split_into_ordered_parts_that_still_rebuild(tmp_pa
 class Baselines:
     """A create-only bucket, like ledger-baselines."""
 
-    name = "lei-commons-prod-ledger-baselines"
+    name = "example-project-ledger-baselines"
 
     def __init__(self):
         self.objects = {}
@@ -184,7 +184,7 @@ def test_a_big_baseline_lives_in_the_bucket_pinned_by_hash(tmp_path):
     write_store(bucket, day1, "day1", changes=changes_between({}, day1))
     export(bucket, "gb", tmp_path / "ledger", log=lambda *_: None, baselines=baselines, baseline_path="lei-commons/ledger-gb")
     state = json.loads((tmp_path / "ledger" / LEDGER).read_text())
-    assert state["baseline"]["location"].startswith("gs://lei-commons-prod-ledger-baselines/lei-commons/ledger-gb/gb/")
+    assert state["baseline"]["location"].startswith("gs://example-project-ledger-baselines/lei-commons/ledger-gb/gb/")
     assert not (tmp_path / "ledger" / "baseline").exists() and len(baselines.objects) == len(state["baseline"]["files"])
 
     day2 = {**day1, rec(2, "x")["directoryId"]: rec(2, "ACME 2 RENAMED")}

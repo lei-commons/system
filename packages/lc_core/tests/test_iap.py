@@ -33,23 +33,23 @@ def test_missing_inputs_refuse(token, aud):
 
 from lc_core.iap import IAP_ISSUER as _ISS, audiences as _audiences, verify_iap as _verify  # noqa: E402
 
-DIRECT = "/projects/551369190140/locations/us-central1/services/lei-commons-site"
-LB = "/projects/551369190140/global/backendServices/1234567890123456789"
+DIRECT = "/projects/123456789012/locations/us-central1/services/lei-commons-site"
+LB = "/projects/123456789012/global/backendServices/1234567890123456789"
 
 
 def _claims(aud):
-    return lambda jwt, accepted: {"iss": _ISS, "aud": aud, "email": "Owner@nfh.global"}
+    return lambda jwt, accepted: {"iss": _ISS, "aud": aud, "email": "Owner@example.org"}
 
 
 def test_either_audience_is_accepted_during_the_move():
     both = f"{DIRECT},{LB}"
     assert _audiences(both) == [DIRECT, LB] and _audiences(" a , ,b ") == ["a", "b"]
-    assert _verify("t", both, verify=_claims(DIRECT)) == "owner@nfh.global"
-    assert _verify("t", both, verify=_claims(LB)) == "owner@nfh.global"
+    assert _verify("t", both, verify=_claims(DIRECT)) == "owner@example.org"
+    assert _verify("t", both, verify=_claims(LB)) == "owner@example.org"
 
 
 def test_after_the_move_only_the_load_balancers_audience_is():
-    assert _verify("t", LB, verify=_claims(LB)) == "owner@nfh.global"
+    assert _verify("t", LB, verify=_claims(LB)) == "owner@example.org"
     assert _verify("t", LB, verify=_claims(DIRECT)) is None  # a direct-IAP token is refused once the site has moved
     assert _verify("t", f"{LB},", verify=_claims("/projects/1/global/backendServices/other")) is None
     assert _verify("t", "", verify=_claims(LB)) is None and _verify("t", " , ", verify=_claims(LB)) is None

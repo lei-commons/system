@@ -138,7 +138,7 @@ def test_a_tampered_run_object_cannot_be_sealed_unnoticed(tmp_path):
 
 def test_helpers():
     assert yesterday("2026-11-01") == "2026-10-31"
-    assert log_bucket_name("lei-commons-prod-data") == "lei-commons-prod-decision-log"
+    assert log_bucket_name("example-project-data") == "example-project-decision-log"
     with pytest.raises(ValueError):
         log_bucket_name("elsewhere")
 

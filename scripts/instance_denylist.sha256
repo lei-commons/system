@@ -1,0 +1,18 @@
+# Instance-values denylist (scripts/check_instance_values.py): SHA-256 of values of the running instance that no
+# tracked file may contain, lower case. Hashes only, so this file reveals nothing readable. To add one:
+#   python3 scripts/check_instance_values.py --hash VALUE
+# and paste the line below with a comment naming the category, never the value.
+8bd2299f009c71f4dc85f1584e1129ece646f0425364f0ceaccc315be5052fad  # the production project ID
+da8a4dbcc6a1db0215bad7d9ba9c5994b4876404be50450e7c33188f6b7f9033  # the production project number
+77c4cbd7f98e390300ad8ffa9730012ab894a9e8a1399f5cccdb3e0dd7fc976d  # the site's domain
+e7dba4c548cf206a459e124b87e920361cd9662937f0054340b3e50a3d32ec3a  # the domain it is under
+62c6f27e28f0987559b22c2463974d297a361980d53bc9619d20000342f3aa70  # the guardian GitHub App's ID
+38b77d50624c5a5ba07a3360fe01b6c9d01b6fcce9025529d2fb54d0c18c04eb  # the guardian App's installation ID
+46f032d30033a1e283446fa5f8f97e1a9fdad173e10ffcf0fc331520042b59db  # the owner's GitHub login
+cbd203836ce4d15f5ed892f9448852a75fb8ff62ecf15c4b3fb4f0046728e0f3  # a bucket (data)
+3bf802ce76a34355bfe796986024387f844a1a2a27f4db8d8f1d85f20690c025  # a bucket (control)
+7210231ae07cda2968d41fa217a3a66b9f59a073d0542ea91bc6cb80ae1af1a9  # a bucket (snapshots)
+f47d142323c29d3a89bed8f0d9330d0335be6303aa83f816e2442e687d07d5fc  # a bucket (decision-log)
+7f2db5a86cc57ab2d460e0878e68d3dfc6248e5dc73ee6bd8a478fe766ce08bd  # a bucket (frames)
+699b0021151d2e73391c3871adf8d257a2e63c50a655dc3872f0c804cd235580  # a bucket (ledger-baselines)
+f8d328d87199237aa8dc02a6d71f7d870ca9e5d61a5f525aed681411d8cabb76  # a bucket (tfstate)

@@ -1,6 +1,6 @@
 """Rebuild any day from its full snapshot and the changes since, and check it against its signed manifest.
 
-    python -m lc_publish.rebuild --date 2026-11-20 --bucket lei-commons-prod-snapshots [--out DIR]
+    python -m lc_publish.rebuild --date 2026-11-20 --bucket example-project-snapshots [--out DIR]
     python -m lc_publish.rebuild --date 2026-11-20 --dir ./mirror [--require-signature]
 
 ``--dir`` is a copy of the bucket's layout (parts/, <date>/...), or files as downloaded from the
