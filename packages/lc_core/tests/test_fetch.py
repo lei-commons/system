@@ -74,6 +74,24 @@ def test_paused_system_raises_denied(gw):
     assert (exc.value.status, exc.value.rule) == (503, "system-not-running")
 
 
+def test_a_failed_sftp_steps_trace_comes_with_the_refusal_and_only_its_known_fields(gw):
+    answer = {"reason": "list failed after 300 s (timeout 300 s; last completed step: sftp open): TimeoutError",
+              "trace": {"step": "list", "seconds": 300.2, "timeout": 300.0, "lastStep": "sftp open",
+                        "other": "dropped", "lastStepTooLong": "x"}}
+    FakeGateway.routes["sftp://a.test/doc/"] = (502, {"X-LC-Denied": "upstream-error"}, json.dumps(answer).encode())
+    with pytest.raises(Denied) as exc:
+        gw.get_json("sftp://a.test/doc/")
+    assert exc.value.reason == answer["reason"]
+    assert exc.value.trace == {"step": "list", "seconds": 300.2, "timeout": 300.0, "lastStep": "sftp open"}
+
+
+def test_a_refusal_without_a_trace_has_an_empty_one(gw):
+    FakeGateway.routes["https://a.test/x"] = (403, {"X-LC-Denied": "not-allowed"}, b'{"reason": "no", "trace": "bad"}')
+    with pytest.raises(Denied) as exc:
+        gw.get_json("https://a.test/x")
+    assert exc.value.trace == {}
+
+
 def test_redirect_loop_stops(gw):
     FakeGateway.routes["https://a.test/loop"] = (302, {"Location": "/loop"}, b"")
     with pytest.raises(FetchError, match="redirects"):
