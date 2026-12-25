@@ -14,6 +14,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from lc_core import issues as issue_register
+from lc_core.validity import counted as counted_days
+from lc_core.validity import not_counted
 
 IST = timezone(timedelta(hours=5, minutes=30))
 OK, ATTENTION, FAILED = "ok", "attention", "failed"
@@ -104,14 +106,15 @@ def trial_outcomes(facts: dict) -> list:
         row = {"id": t["id"], "job": t["job"]}
         validity = t.get("validity") or {}
         quality = (t.get("quality") or {}).get("quality") or t.get("report") or {}
-        # trials/<source>/validity.json (lc_core.validity): failedDays lists the failing UTC days, invalid the mark
+        # trials/<source>/validity.json (lc_core.validity): failedDays lists the failing UTC days with their class,
+        # invalid the mark. Only days that aren't ours count towards the mark (owner, 2026-12-25).
         if validity.get("invalid"):
             row["state"] = "invalid"
         elif t.get("unavailable") is not None and not t.get("quality"):
             row.update(state="unavailable", **t["unavailable"])  # announced outage or automatic hold: not a failed day
         elif t.get("failedToday"):
-            row.update(state="failed", error=t.get("error") or "unknown", failedDays=len(validity.get("failedDays") or []),
-                       failure=t.get("failure") or {})
+            row.update(state="failed", error=t.get("error") or "unknown", failedDays=len(counted_days(validity)),
+                       oursDays=len(not_counted(validity)), failure=t.get("failure") or {})
         elif quality.get("records") is not None:
             unmapped, anomalies = quality.get("statusUnmapped"), sum((quality.get("anomalies") or {}).values())
             shape = quality.get("mainShapeShare")
@@ -243,7 +246,11 @@ def judge(facts: dict, settings: dict) -> dict:
             needs.append(f"trial {t['id']} measured {_n(t['records'])} records; not ready: "
                          + ", ".join(k for k, v in t["checks"].items() if not v))
         elif t["state"] == "failed":
-            flag(ATTENTION, f"trial {t['id']} failed ({t.get('error')}), failing day {t.get('failedDays') or '?'} of 3")
+            # Days of our own faults never count towards the invalid mark (lc_core.validity; owner, 2026-12-25).
+            ours = f"; {t['oursDays']} day(s) of our own faults not counted" if t.get("oursDays") else ""
+            day = (f"failing day {t['failedDays']} of 3" if t.get("failedDays")
+                   else "no failed day counted" if t.get("oursDays") else "failing day ? of 3")
+            flag(ATTENTION, f"trial {t['id']} failed ({t.get('error')}), {day}{ours}")
         elif t["state"] == "invalid":
             needs.append(f"trial {t['id']} is marked invalid: re-approve it on Data sources, or leave it")
     for g in github:

@@ -54,8 +54,15 @@ function validityLine(v) {
       " It no longer runs; re-approve it on the ", h("a", { href: `#/sources/invalid` }, "Data sources"), " tab to try again.");
   }
   if (v.state === "retrying") return h("p", { class: "muted" }, `Re-approved ${v.at}: it runs again from the next cycle.`);
-  return h("p", { class: "held" }, `Failed on ${v.failedDays.length} of ${v.threshold} days (${v.failedDays.join(", ")}); `
-    + `marked invalid on day ${v.threshold}.`);
+  return h("p", { class: "held" }, `Failed on ${v.failedDays.length} of ${v.threshold} counted days`
+    + (v.failedDays.length ? ` (${v.failedDays.join(", ")})` : "") + `; marked invalid on day ${v.threshold}.` + notCountedText(v));
+}
+
+// Days failed through our own faults never count (owner, 2026-12-25); a fix's trial_restart drops the days so far.
+function notCountedText(v) {
+  const ours = v.notCounted || [];
+  return (ours.length ? ` ${ours.length} more day(s) failed through our own faults and don't count (${ours.map((d) => d.day).join(", ")}).` : "")
+    + (v.restart ? ` Count restarted ${v.restart.at} (${v.restart.marker}: ${v.restart.why}).` : "");
 }
 
 function trialCard(t) {

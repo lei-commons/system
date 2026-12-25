@@ -69,14 +69,43 @@ particular data source is invalid, then it must be marked so and not to be proce
 tab, it can be shown as "invalid" with reason given against that data source. ... Allow admin to explicitly
 re-approve such invalid ones. If so, it should be tried again over few days (say 3 days) and then if it is still
 erroring out, mark again as "Invalid" with date and reason against that data source." (`lc_core.validity`)
+Owner decision 2026-12-25: "issues caused by our own code must not eat into a trial's days."
 
 - **Counting.** The trial job keeps `trials/<source>/validity.json`. A run that fails (an error, or one that ends
-  denied or held without measuring) adds its UTC day to the count; retries on the same day count once. A run that
-  measures, or finds nothing new to measure, empties the count. Runs that stop because the system is paused, the
-  job is busy, or the source isn't approved say nothing about the source and count nothing.
-- **Marking.** On the day the count reaches `trials.invalid_after_failed_days` in `config/sources.yaml` (3), the
-  source is marked invalid with the date and the reason: the days, and the last error with its message. The
-  public log gets `trial-invalidated` with the count and the error's type only.
+  denied or held without measuring) records its UTC day in `failedDays` as `{day, class, reason}`; retries on the
+  same day are one entry. A run that measures, or finds nothing new to measure, empties the list. Runs that stop
+  because the system is paused, the job is busy, the source is held or announced down, or the source isn't
+  approved say nothing about the source and record nothing. A file from before the classes existed holds plain
+  days; they are read as `unknown`.
+- **Whose fault.** Owner decision 2026-12-25: "issues caused by our own code must not eat into a trial's days."
+  Each failed day gets a class from the issue register's rules (`config/issues.yaml`, `lc_core.issues`; the same
+  rules the check-in classes the day's issue by):
+  - `ours`: our own code or our own gateway's policy: an exception such as `KeyError`, `ValueError` (a profile's
+    missing column, a schema mismatch), `AssertionError` or a parse error, and the gateway refusing our own request
+    (`bad-url`, `sftp-not-served`, a host or path outside our configuration);
+  - `outside`: the source answered with an error or couldn't be reached: 5xx, a connection error, an upstream
+    timeout, the gateway's `upstream-error`;
+  - `owner`: a refusal (401, 403, 451, `robots-disallowed`) or a missing or refused credential;
+  - `unknown`: no named rule matches (only the register's catch-all does).
+
+  Only `outside`, `owner` and `unknown` days count; `unknown` counts, conservatively, so a fault nobody has named
+  is never assumed to be ours. A day counts if any of its failures counts. A day of `ours` is kept, shown on the
+  Trials and Data sources tabs as "not counted", and logged as `trial-day-not-counted` (class and error type
+  only). A trial failing only through our own faults is therefore never marked invalid; the check-in tracks the
+  fault as an `ours` issue in the issue register (`docs/issues.md`), which emails the owner once it has lasted
+  `alert.ours_after_days`, so it is never silently ignored.
+- **Restarting after a fix.** A fault of ours can look like the source's (Florida's SFTP timeouts of 2026-12-24
+  and 2026-12-25 came from our gateway, but arrived as `upstream-error`, class `outside`). The pull request that
+  fixes it sets, or bumps, the source's `trial_restart: {date, pr, why}` in `config/sources.yaml` (the fix's day,
+  its number as `#<n>`, the fix in a few words). The trial's next run sees a value it hasn't stored, drops every
+  failed day recorded so far, stores the new value and logs `trial-count-restarted` with the old count. The same
+  value never restarts the count twice. A restart never lifts an invalid mark: only the owner's re-approval does.
+  The registry is a sensitive path (`config/approvals.yaml`), so a restart needs the owner's approval like any
+  other change there.
+- **Marking.** On the day the counted days reach `trials.invalid_after_failed_days` in `config/sources.yaml` (3),
+  the source is marked invalid with the date and the reason: the counted days, the days of ours that weren't
+  counted, and the last error with its message. The public log gets `trial-invalidated` with the count, the class
+  and the error's type only.
 - **Stopping.** From then on the job stops as soon as it starts (`trial-invalid`): it fetches nothing and measures
   nothing. It still rewrites `validity.json`, so the trial lifecycle rule never takes the mark. The Data sources
   tab shows the source as **Invalid**, with the date and reason, and the Trials tab says the same.

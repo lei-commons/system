@@ -276,6 +276,14 @@ def test_a_failed_trial_says_why_and_which_failing_day_and_an_invalid_one_is_inv
     Trials.validity = {"failedDays": ["a", "b", "c"], "invalid": {"at": "t", "reason": "r"}}
     out, _ = go(Trials(jobs=GOOD_JOBS + [refused]))
     assert "in-mca invalid" in out["trials"] and "failing day" not in out["issues"]
+    # Days of our own faults are shown, never counted (lc_core.validity; owner, 2026-12-25).
+    Trials.validity = {"failedDays": [{"day": "2026-11-28", "class": "outside", "reason": "x"},
+                                      {"day": "2026-11-29", "class": "ours", "reason": "KeyError"}]}
+    out, _ = go(Trials(jobs=GOOD_JOBS + [refused]))
+    assert "failing day 1 of 3; 1 day(s) of our own faults not counted" in out["issues"]
+    Trials.validity = {"failedDays": [{"day": "2026-11-29", "class": "ours", "reason": "KeyError"}]}
+    out, _ = go(Trials(jobs=GOOD_JOBS + [refused]))
+    assert "no failed day counted; 1 day(s) of our own faults not counted" in out["issues"]
 
 
 def test_a_check_in_that_could_not_run_is_said_once_with_its_stages():
