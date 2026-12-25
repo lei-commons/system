@@ -13,7 +13,7 @@ separate owner console (`owner-console`, its own run.app address) was retired on
   run a job, pause or resume one job, the monthly budget), plus two tools: **probe a URL** (the source's first
   kilobyte through the gateway, as the ingest-gleif job; allow-listed hosts only) and the **load test** (a
   synthetic copy of the database, timed and dropped, as the load-db job). They replaced the gateway-probe and
-  load-test workflows; their results show in the status report (`status.yml`);
+  load-test workflows; their results show in the status report (`status.yml`, in the private `lei-commons/status`);
 - **Data sources**: approve, deny or keep pending; add, edit or remove a source; leave Claude a suggestion;
   re-approve a trial marked invalid after failing on several days, for a new trial (docs/source-trials.md);
 - **Approvals**: pull requests that change sensitive paths (`config/approvals.yaml`: how the system is built,

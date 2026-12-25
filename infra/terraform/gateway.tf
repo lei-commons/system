@@ -108,3 +108,14 @@ resource "google_cloud_run_v2_job" "egress_check" {
     google_dns_record_set.private_google_cname,
   ]
 }
+
+# The status repository's scheduled network check (lei-commons/status, egress-check.yml) may run this one job,
+# nothing else; it reads the result with its project-wide run.viewer (iam.tf).
+resource "google_cloud_run_v2_job_iam_member" "egress_check_status" {
+  count = local.gateway_enabled ? 1 : 0
+
+  name     = google_cloud_run_v2_job.egress_check[0].name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = google_service_account.sa["status"].member
+}

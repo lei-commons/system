@@ -63,7 +63,7 @@ Pass the same `--currency`, `--budget` and `--no-budget-pubsub` options as on th
 | Thing | Purpose |
 | --- | --- |
 | Service accounts `lc-*` | One per role. None can change IAM, create keys, touch billing or delete the project. |
-| Workload Identity pool `github` | Lets only `lei-commons/system@main` (deploy) and `lei-commons/releases@main` (publish) act on GCP. No keys exist. |
+| Workload Identity pool `github` | Lets only named repositories' main branches act on GCP, each as its own identity (`infra/terraform/wif.tf`): `lei-commons/system@main` deploys, `lei-commons/releases@main` publishes, `lei-commons/status@main` reads for the status report and runs the egress check. No keys exist. |
 | Buckets `<project>-data`, `-snapshots`, `-decision-log`, `-frames`, `-control` | All private. `-control/state.json` holds the system state; agents can read it, only you and the console write it. |
 | Firestore, BigQuery dataset `lei_commons`, Artifact Registry `lei-commons` | Work queue, dashboards, container images. |
 | Secrets `source-gb-coh-api-key`, `source-in-mca-credentials` | Empty. You fill them from the console's Sources page when you have accounts; until then those sources run in web-discovery mode. |

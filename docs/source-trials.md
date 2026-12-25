@@ -44,8 +44,8 @@ Owner decisions 2026-11-22:
     versions after 1 day. A live trial rewrites its reports on every daily run (`trial-refreshed`), so the net
     never takes a live trial's report. It only catches leftovers the two paths above missed, for example when
     the system was paused and deploys didn't run.
-- **It reports.** The `quality` event in `status.yml` carries counts and register vocabulary only, never
-  names, because the logs are public:
+- **It reports.** The `quality` event in the status report (`status.yml`, in the private `lei-commons/status`)
+  carries counts and register vocabulary only, never names:
   - records, and why rows were skipped;
   - how full each field and address part is;
   - the status words, and how many records have a word `config/status.yaml` doesn't map;

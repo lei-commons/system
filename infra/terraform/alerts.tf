@@ -71,7 +71,7 @@ resource "google_monitoring_alert_policy" "checkin_not_started" {
   }
 
   documentation {
-    content   = "The daily check-in couldn't be started (by the cycle or by its 13:47 IST watchdog), so the day's summary email won't come. The cycle itself carries on. A session can read why with status.yml."
+    content   = "The daily check-in couldn't be started (by the cycle or by its 13:47 IST watchdog), so the day's summary email won't come. The cycle itself carries on. A session can read why with the status report (status.yml in lei-commons/status)."
     mime_type = "text/markdown"
   }
 }
