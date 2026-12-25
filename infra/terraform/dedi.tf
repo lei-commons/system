@@ -68,6 +68,14 @@ resource "google_cloud_run_v2_job" "dedi_check" {
           value = google_storage_bucket.snapshots.name
         }
         env {
+          name  = "LC_SITE_DOMAIN" # the DeDi namespace: the site's own domain (variables.tf site_domain)
+          value = var.site_domain
+        }
+        env {
+          name  = "GCP_PROJECT_ID" # the DeDi signing key's project (config/dedi.yaml key.ref)
+          value = var.project_id
+        }
+        env {
           name  = "LC_CONTROL_STATE_URI"
           value = "gs://${google_storage_bucket.control.name}/state.json"
         }

@@ -58,10 +58,10 @@ def _regex(pattern: str) -> re.Pattern:
 @dataclass(frozen=True)
 class Rules:
     context: str
-    owner_login: str
+    owner_login: str          # "" when not configured: pull requests are then not assigned
     app_name: str
-    app_id: int
-    installation_id: int
+    app_id: int | None        # None when not configured: the site's Approvals page then can't reach GitHub
+    installation_id: int | None
     key_secret: str
     patterns: tuple
 
@@ -71,9 +71,36 @@ class Rules:
         return sorted({p for p in paths if any(r.match(p) for r in regexes)})
 
 
-def load(path=None) -> Rules:
-    """Read and check config/approvals.yaml (LC_APPROVALS_CONFIG overrides the path). Raises ValueError."""
-    path = Path(path or os.environ.get("LC_APPROVALS_CONFIG") or DEFAULT_PATH)
+# The instance's own values come from the environment, never from the public config (docs repository,
+# 04-designs/instance-separation.md): the owner's GitHub login from the owner-approval workflow, the guardian App's
+# IDs from the site's settings (Terraform). A private overlay may still give them in the file; the environment wins.
+ENV_OWNER_LOGIN = "OWNER_LOGIN"
+ENV_APP_ID = "LC_GUARDIAN_APP_ID"
+ENV_INSTALLATION_ID = "LC_GUARDIAN_INSTALLATION_ID"
+ENV_KEY_SECRET = "LC_GUARDIAN_KEY_SECRET"
+
+
+def _number(value, where: str):
+    """A positive whole number from the environment or the file, or None when not given."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"approvals: {where} must be a positive number")
+    try:
+        number = int(str(value).strip())
+    except ValueError:
+        raise ValueError(f"approvals: {where} must be a positive number") from None
+    if number <= 0:
+        raise ValueError(f"approvals: {where} must be a positive number")
+    return number
+
+
+def load(path=None, env=None) -> Rules:
+    """Read and check config/approvals.yaml (LC_APPROVALS_CONFIG overrides the path), with the instance's values
+    from the environment: OWNER_LOGIN, LC_GUARDIAN_APP_ID, LC_GUARDIAN_INSTALLATION_ID and, if the App's key isn't
+    in the usual secret (github-app-<App name>), LC_GUARDIAN_KEY_SECRET. Raises ValueError."""
+    env = os.environ if env is None else env
+    path = Path(path or env.get("LC_APPROVALS_CONFIG") or DEFAULT_PATH)
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     app = data.get("github_app") or {}
     patterns = data.get("sensitive_paths") or []
@@ -82,17 +109,17 @@ def load(path=None) -> Rules:
     if not (isinstance(patterns, list) and patterns and all(isinstance(p, str) and p and not p.startswith("/")
                                                              for p in patterns)):
         raise ValueError("approvals.yaml: sensitive_paths must list paths from the repository root")
-    for key in ("app_id", "installation_id"):
-        if not isinstance(app.get(key), int) or app[key] <= 0:
-            raise ValueError(f"approvals.yaml: github_app.{key} must be a positive number")
-    if not (isinstance(app.get("key_secret"), str) and app["key_secret"]):
-        raise ValueError("approvals.yaml: github_app.key_secret must name the secret")
-    if not (isinstance(data.get("owner_login"), str) and data["owner_login"]):
-        raise ValueError("approvals.yaml: owner_login must be the owner's GitHub login")
     if not (isinstance(app.get("name"), str) and app["name"]):
         raise ValueError("approvals.yaml: github_app.name must be the App's name")
-    return Rules(data["context"], data["owner_login"], app["name"], app["app_id"], app["installation_id"],
-                 app["key_secret"], tuple(patterns))
+    app_id = _number(env.get(ENV_APP_ID) or app.get("app_id"), f"{ENV_APP_ID} (github_app.app_id)")
+    installation_id = _number(env.get(ENV_INSTALLATION_ID) or app.get("installation_id"),
+                              f"{ENV_INSTALLATION_ID} (github_app.installation_id)")
+    key_secret = env.get(ENV_KEY_SECRET) or app.get("key_secret") or f"github-app-{app['name']}"
+    owner_login = env.get(ENV_OWNER_LOGIN) or data.get("owner_login") or ""
+    if not isinstance(owner_login, str) or not isinstance(key_secret, str):
+        raise ValueError("approvals: owner_login and key_secret must be text")
+    return Rules(data["context"], owner_login.strip(), app["name"], app_id, installation_id, key_secret.strip(),
+                 tuple(patterns))
 
 
 def _pipelines(registry) -> dict:

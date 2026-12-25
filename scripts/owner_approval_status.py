@@ -2,14 +2,16 @@
 
     python3 scripts/owner_approval_status.py
 
-Reads GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER and PR_SHA. Lists the pull request's changed files and, with
+Reads GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER and PR_SHA (and OWNER_LOGIN, LC_SITE_DOMAIN if set). Lists the pull request's changed files and, with
 main's copy of the rules (lc_core.approval_rules):
 - no sensitive path: the status is success at once;
 - only the promotion of sources that passed their trial (lc_core.approval_rules.promotion_only, owner decision
   2026-11-22): success at once too, naming the promoted sources;
-- a sensitive path: the status is pending, the pull request is assigned to the owner, and one comment lists the
-  sensitive files and links to the admin page, where the owner approves it with a fresh authenticator code;
-  the site then sets the status to success as the GitHub App (lc_site.approvals).
+- a sensitive path: the status is pending, the pull request is assigned to the owner (OWNER_LOGIN), and one
+  comment lists the sensitive files and points to the admin page's Approvals, where the owner approves it with a
+  fresh authenticator code; the site then sets the status to success as the GitHub App (lc_site.approvals).
+  The comment and the status link to the admin page only when LC_SITE_DOMAIN is set: the workflow leaves it
+  unset, because comments on the public repository's pull requests would show the instance's domain.
 An approval the App already gave this exact commit is left as it is. Prints counts and paths only.
 """
 
@@ -107,7 +109,7 @@ def already_approved(gh, repo: str, sha: str, rules) -> bool:
                and (s.get("creator") or {}).get("login") == f"{rules.app_name}[bot]" for s in statuses)
 
 
-def run(gh, repo: str, number: int, sha: str, rules, admin_url: str, log=print) -> str:
+def run(gh, repo: str, number: int, sha: str, rules, admin_url: str | None, log=print) -> str:
     """Set the status; return what was decided: not-needed, promotion, approved or pending."""
     paths = changed_paths(gh, repo, number)
     # Files that can't be listed can't be judged: the owner approves (fail closed).
@@ -127,26 +129,30 @@ def run(gh, repo: str, number: int, sha: str, rules, admin_url: str, log=print) 
     if already_approved(gh, repo, sha, rules):
         log(f"approved: the owner already approved {sha[:7]}")
         return "approved"
-    gh.call("POST", f"/repos/{repo}/statuses/{sha}", {
-        "state": "pending", "context": rules.context, "target_url": admin_url,
-        "description": f"Needs the owner's approval on the admin page ({len(sensitive)} sensitive files)"[:140]})
-    gh.call("POST", f"/repos/{repo}/issues/{number}/assignees", {"assignees": [rules.owner_login]})
+    pending = {"state": "pending", "context": rules.context,
+               "description": f"Needs the owner's approval on the admin page ({len(sensitive)} sensitive files)"[:140]}
+    if admin_url:
+        pending["target_url"] = admin_url
+    gh.call("POST", f"/repos/{repo}/statuses/{sha}", pending)
+    if rules.owner_login:
+        gh.call("POST", f"/repos/{repo}/issues/{number}/assignees", {"assignees": [rules.owner_login]})
+    where = admin_url or "the admin page's Approvals"
     comments = gh.call("GET", f"/repos/{repo}/issues/{number}/comments?per_page=100") or []
     if not any(MARKER in (c.get("body") or "") for c in comments):
         shown = "\n".join(f"- `{p}`" for p in sensitive[:30]) + ("\n- …" if len(sensitive) > 30 else "")
         gh.call("POST", f"/repos/{repo}/issues/{number}/comments", {"body": (
             f"{MARKER}\n**Needs the owner's approval.** This pull request changes sensitive paths "
             f"(`config/approvals.yaml`):\n\n{shown}\n\nApprove it on the admin page with a fresh authenticator code: "
-            f"{admin_url}\n\nThe approval covers this pull request's head commit; a new push needs a new one.")})
-    log(f"pending: {len(sensitive)} sensitive paths; assigned to the owner")
+            f"{where}\n\nThe approval covers this pull request's head commit; a new push needs a new one.")})
+    log(f"pending: {len(sensitive)} sensitive paths; "
+        + ("assigned to the owner" if rules.owner_login else "not assigned (no OWNER_LOGIN)"))
     return "pending"
 
 
-def admin_url() -> str:
-    import yaml
-
-    domain = yaml.safe_load((ROOT / "config" / "site.yaml").read_text(encoding="utf-8"))["domain"]
-    return f"https://{domain}/admin/#/approvals"
+def admin_url(env=None) -> str | None:
+    """The admin page's Approvals, when LC_SITE_DOMAIN is set (the instance's domain is never in this repository)."""
+    domain = (os.environ if env is None else env).get("LC_SITE_DOMAIN", "").strip()
+    return f"https://{domain}/admin/#/approvals" if domain else None
 
 
 def main() -> int:

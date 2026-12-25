@@ -96,3 +96,39 @@ variable "app_key_readers" {
   type        = list(string)
   default     = ["maker"]
 }
+
+# The instance's own values, given to Terraform and never committed (the code is public; docs repository,
+# 04-designs/instance-separation.md). bootstrap.sh passes them: from its options, else from the running site.
+
+variable "site_domain" {
+  description = "The private site's own domain (a DNS A record points it at the load balancer; config/site.yaml). Also the DeDi namespace. Required once config/site.yaml load_balancer is true."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.site_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", var.site_domain))
+    error_message = "site_domain must be a lower-case host name, such as directory.example.org."
+  }
+}
+
+variable "guardian_app_id" {
+  description = "The guardian GitHub App's ID (bootstrap/github-apps.sh), for the admin page's Approvals. Empty: the Approvals page says it isn't configured."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[0-9]*$", var.guardian_app_id))
+    error_message = "guardian_app_id must be a number."
+  }
+}
+
+variable "guardian_installation_id" {
+  description = "The guardian App's installation ID in the GitHub organisation, for the admin page's Approvals."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[0-9]*$", var.guardian_installation_id))
+    error_message = "guardian_installation_id must be a number."
+  }
+}
