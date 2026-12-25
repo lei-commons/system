@@ -68,6 +68,10 @@ class GoogleReader:
         return self._credentials.status(source)
 
 
+ISSUES_NAME = "issues.json"  # the issue register, in the control bucket beside state.json (lc_core.issues)
+CLOSED_SHOWN = 50
+
+
 def _try(fn, default=None):
     try:
         return fn(), None
@@ -140,6 +144,23 @@ class SystemView:
         web, web_error = _try(lambda: r.bucket_json("data", "trials/web-claims/report.json"))
         return {"trials": out, "promotion": "docs/source-trials.md",
                 "webClaims": {"report": web or None, "reportError": web_error}}
+
+    def issues(self) -> dict:
+        """The Issues page (owner, 2026-12-25: errors brought "out to admin for any manual intervention"): the issue
+        register the daily check-in keeps (control bucket issues.json; lc_core.issues, docs/issues.md). Open issues
+        first, the owner's on top, then the recently closed; the sources held automatically. Read-only."""
+        register, error = _try(lambda: self._reader.bucket_json("control", ISSUES_NAME) or {}, {})
+        found = list((register or {}).get("issues", {}).values())
+        order = {"owner": 0, "ours": 1, "outside": 2}
+        open_ = sorted((i for i in found if i.get("state") != "closed"),
+                       key=lambda i: (order.get(i.get("class"), 9), i.get("firstSeen") or "", i.get("key") or ""))
+        closed = sorted((i for i in found if i.get("state") == "closed"), key=lambda i: i.get("closed") or "", reverse=True)
+        counts = {"open": len(open_)}
+        for i in open_:
+            counts[i.get("class")] = counts.get(i.get("class"), 0) + 1
+        return {"day": (register or {}).get("day"), "updated": (register or {}).get("updated"), "counts": counts,
+                "open": open_, "closed": closed[:CLOSED_SHOWN], "holds": (register or {}).get("holds", {}),
+                "error": error, "design": "docs/issues.md"}
 
     def _threshold(self) -> int:
         from lc_core.sources import invalid_after_failed_days

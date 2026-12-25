@@ -136,6 +136,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.system is None:
                 return self._json(503, {"error": "the trials view isn't configured"})
             return self._json(200, self.system.trials())
+        if path == "/api/v1/admin/issues":
+            # The issue register (owner, 2026-12-25): what failed and stayed failed, and the next step for each.
+            if self.system is None:
+                return self._json(503, {"error": "the issues view isn't configured"})
+            return self._json(200, self.system.issues())
         if path == "/api/v1/admin/system":
             if self.system is None:
                 return self._json(503, {"error": "the system view isn't configured"})
