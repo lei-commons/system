@@ -34,6 +34,8 @@ class GitHubApp:
     """Calls GitHub as one installation of a GitHub App: a JWT signed with the App's key buys a one-hour token."""
 
     def __init__(self, app_id: int, installation_id: int, read_key, clock=time.time, opener=None):
+        if not app_id or not installation_id:  # the site's settings (Terraform), never the public config
+            raise ValueError("the guardian App isn't configured: LC_GUARDIAN_APP_ID and LC_GUARDIAN_INSTALLATION_ID")
         self.app_id, self.installation_id, self._read_key, self._clock = app_id, installation_id, read_key, clock
         self._open = opener or (lambda request: urllib.request.urlopen(request, timeout=30))
         self._token, self._expires = None, 0.0

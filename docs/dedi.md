@@ -63,8 +63,8 @@ Revocation: remove the key from the manifest; every file it signed stops verifyi
 
 The namespace is the private site's own host for now, behind the owner's login: the manifest is truthful
 where it is served, and the owner can verify everything end to end (browser, `dedi-cli verify`). Going
-public (owner decision) means: a domain we control in `config/dedi.yaml` (`domain`, `base_url`,
-`data_base_url`); a public route for `/.well-known/dedi.index.json`, `/dedi/*` and `/data/*` only; then
+public (owner decision) means: a domain we control (the site's, `LC_SITE_DOMAIN` from the Terraform variable
+`site_domain`, which `config/dedi.yaml` fills into `base_url` and `data_base_url`); a public route for `/.well-known/dedi.index.json`, `/dedi/*` and `/data/*` only; then
 adding the domain to the protocol's `domains.txt` so dedi.global crawls it. The files are already served
 with what DeDi asks (`application/json`, `Access-Control-Allow-Origin: *`, a cache lifetime well inside
 `next_update`).

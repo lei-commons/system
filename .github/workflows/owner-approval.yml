@@ -39,7 +39,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             config/approvals.yaml
-            config/site.yaml
             packages/lc_core/lc_core
             scripts/owner_approval_status.py
           sparse-checkout-cone-mode: false
@@ -49,4 +48,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_SHA: ${{ github.event.pull_request.head.sha }}
+          # The owner's login, whom the pull request is assigned to (the organisation's OWNER_LOGIN, set by the
+          # bootstrap; a secret once organisation variables become secrets). Empty where neither reaches (a
+          # private repository's call on GitHub's free plan): then the pull request is not assigned. The admin
+          # page's address is deliberately not given: comments on public pull requests would show the domain.
+          OWNER_LOGIN: ${{ secrets.OWNER_LOGIN || vars.OWNER_LOGIN }}
         run: python3 scripts/owner_approval_status.py

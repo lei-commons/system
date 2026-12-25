@@ -2,7 +2,8 @@
 # lei-commons day-zero bootstrap. Run ONCE, as the human owner, in Google Cloud Shell.
 #
 #   git clone https://github.com/lei-commons/system.git && cd system
-#   ./bootstrap/bootstrap.sh --project lei-commons-prod --billing XXXXXX-XXXXXX-XXXXXX [--create]
+#   ./bootstrap/bootstrap.sh --project <project-id> --billing XXXXXX-XXXXXX-XXXXXX [--create]
+#     [--domain <site domain>] [--guardian-app-id <id> --guardian-installation-id <id>]
 #
 # What it does (and nothing else):
 #   1. Optionally creates the project and links billing.
@@ -12,6 +13,8 @@
 #      lei-commons GitHub org, Firestore, Artifact Registry, secrets, budget.
 #   5. Prints the GitHub org variables to set (and sets them if `gh` is logged in).
 #
+# The instance's own values are never in the public code: --domain (the site's domain) and the guardian
+# GitHub App's IDs are taken from the running site when not given (the App's IDs also from GitHub, with gh).
 # The system starts PAUSED. Nothing runs until you switch it to running.
 # You remain owner of the project; no agent gets owner, IAM-admin or key rights.
 
@@ -30,9 +33,12 @@ GATEWAY_IMAGE=""
 BUDGET_GUARD=false
 SITE=false
 CYCLE=false
+DOMAIN=""
+GUARDIAN_APP_ID=""
+GUARDIAN_INSTALLATION_ID=""
 
 usage() {
-  sed -n '2,20p' "$0"
+  sed -n '2,23p' "$0"
   exit "${1:-0}"
 }
 
@@ -50,6 +56,9 @@ while [[ $# -gt 0 ]]; do
     --budget-guard) BUDGET_GUARD=true; shift ;;
     --site) SITE=true; shift ;;
     --cycle) CYCLE=true; shift ;;
+    --domain) DOMAIN="$2"; shift 2 ;;
+    --guardian-app-id) GUARDIAN_APP_ID="$2"; shift 2 ;;
+    --guardian-installation-id) GUARDIAN_INSTALLATION_ID="$2"; shift 2 ;;
     --yes) AUTO_APPROVE=1; shift ;;
     -h|--help) usage 0 ;;
     *) echo "unknown option: $1" >&2; usage 1 ;;
@@ -129,6 +138,32 @@ if [[ "$BUDGET_GUARD" == false ]] && gcloud run services describe budget-guard -
   BUDGET_GUARD=true
 fi
 
+# The instance's own values (never in the public code; Terraform variables site_domain, guardian_app_id and
+# guardian_installation_id): from the options, else the running site's settings, else (the App's IDs) GitHub.
+site_setting() { # NAME: the running site's setting of that name, or nothing
+  gcloud run services describe lei-commons-site --project "$PROJECT" --region "$REGION" --format=json 2>/dev/null \
+    | python3 -c 'import json, sys
+try:
+    env = json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0].get("env", [])
+except Exception:
+    env = []
+print(next((e.get("value", "") for e in env if e.get("name") == sys.argv[1]), ""))' "$1" || true
+}
+[[ -n "$DOMAIN" ]] || DOMAIN="$(site_setting LC_SITE_DOMAIN)"
+[[ -n "$GUARDIAN_APP_ID" ]] || GUARDIAN_APP_ID="$(site_setting LC_GUARDIAN_APP_ID)"
+[[ -n "$GUARDIAN_INSTALLATION_ID" ]] || GUARDIAN_INSTALLATION_ID="$(site_setting LC_GUARDIAN_INSTALLATION_ID)"
+if [[ -z "$GUARDIAN_APP_ID" || -z "$GUARDIAN_INSTALLATION_ID" ]] && command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+  read -r FOUND_APP_ID FOUND_INSTALLATION_ID < <(gh api "orgs/${ORG}/installations" \
+    --jq '.installations[] | select(.app_slug == "lei-commons-guardian") | "\(.app_id) \(.id)"' 2>/dev/null) || true
+  [[ -n "$GUARDIAN_APP_ID" ]] || GUARDIAN_APP_ID="${FOUND_APP_ID:-}"
+  [[ -n "$GUARDIAN_INSTALLATION_ID" ]] || GUARDIAN_INSTALLATION_ID="${FOUND_INSTALLATION_ID:-}"
+fi
+echo "Site domain: ${DOMAIN:-<not set>}"
+if [[ -z "$GUARDIAN_APP_ID" || -z "$GUARDIAN_INSTALLATION_ID" ]]; then
+  echo "note: the guardian App's IDs are unknown, so the admin page's Approvals stay off; rerun with"
+  echo "      --guardian-app-id and --guardian-installation-id (the App's settings page on GitHub shows both)"
+fi
+
 cd infra/terraform
 terraform init -input=false -backend-config="bucket=${STATE_BUCKET}"
 
@@ -146,6 +181,9 @@ TF_VARS=(
   -var "budget_guard_enabled=${BUDGET_GUARD}"
   -var "site_enabled=${SITE}"
   -var "cycle_enabled=${CYCLE}"
+  -var "site_domain=${DOMAIN}"
+  -var "guardian_app_id=${GUARDIAN_APP_ID}"
+  -var "guardian_installation_id=${GUARDIAN_INSTALLATION_ID}"
 )
 
 terraform plan -input=false -out=day0.plan "${TF_VARS[@]}"

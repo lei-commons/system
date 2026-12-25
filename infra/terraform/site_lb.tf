@@ -5,7 +5,7 @@
 
 locals {
   site_config          = yamldecode(file("${path.module}/../../config/site.yaml"))
-  site_domain          = local.site_config.domain
+  site_domain          = var.site_domain # the instance's own value, never in config/site.yaml (variables.tf)
   site_lb              = var.site_enabled && local.site_config.load_balancer
   site_lb_only         = local.site_lb && local.site_config.only_through_load_balancer
   site_direct_audience = "/projects/${data.google_project.this.number}/locations/${var.region}/services/lei-commons-site"
@@ -35,6 +35,13 @@ resource "google_compute_managed_ssl_certificate" "site" {
   name = "lc-site-cert"
   managed {
     domains = [local.site_domain]
+  }
+
+  lifecycle {
+    precondition {
+      condition     = local.site_domain != ""
+      error_message = "site_domain must be set when config/site.yaml load_balancer is true (bootstrap.sh --domain)."
+    }
   }
 
   depends_on = [google_project_service.apis]
@@ -213,6 +220,6 @@ resource "google_compute_global_forwarding_rule" "site_http" {
 }
 
 output "site_ip" {
-  description = "Add a DNS A record: config/site.yaml domain -> this address (then Google issues the certificate)"
+  description = "Add a DNS A record: site_domain -> this address (then Google issues the certificate)"
   value       = local.site_lb ? google_compute_global_address.site[0].address : null
 }

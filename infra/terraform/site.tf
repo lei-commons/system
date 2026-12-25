@@ -55,8 +55,16 @@ resource "google_cloud_run_v2_service" "site" {
         value = join(",", local.site_audiences)
       }
       env {
-        name  = "LC_SITE_DOMAIN" # the admin page's address in approval links (config/site.yaml)
+        name  = "LC_SITE_DOMAIN" # the admin page's address in approval links (variables.tf site_domain)
         value = local.site_domain
+      }
+      env {
+        name  = "LC_GUARDIAN_APP_ID" # the admin page's Approvals act as the guardian App (lc_core.approval_rules)
+        value = var.guardian_app_id
+      }
+      env {
+        name  = "LC_GUARDIAN_INSTALLATION_ID"
+        value = var.guardian_installation_id
       }
       env {
         name  = "LC_IAP_ADMIN_AUDIENCE" # the admin backend's audience: admin paths accept only its token (site_lb.tf)
