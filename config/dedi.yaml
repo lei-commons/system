@@ -8,16 +8,22 @@
 #
 # Nothing here makes anything public. Until the owner approves going public, the files are
 # written to the snapshots bucket and served only by the private site (owner login) at its own
-# domain, lei-commons.nfh.global (owner decision 2026-11-19): the manifest is truthful there, and the owner can
-# verify everything end to end. Going public (owner decision) serves the same domain and files
-# without login; the key and everything else stay as they are.
+# domain (owner decision 2026-11-19): the manifest is truthful there, and the owner can verify
+# everything end to end. Going public (owner decision) serves the same domain and files without
+# login; the key and everything else stay as they are.
+#
+# The instance's own values are not here (the code is public; docs repository,
+# 04-designs/instance-separation.md): {domain} is the site's domain, from LC_SITE_DOMAIN, and
+# {project} the cloud project, from GCP_PROJECT_ID. Terraform sets both on the jobs that publish
+# and check DeDi (cycle.tf build-snapshot, dedi.tf dedi-check). Without them the configuration
+# still reads (with placeholders), but nothing is published or passes the check.
 
 version: 1
 
 enabled: true
-domain: lei-commons.nfh.global            # the DeDi namespace: the site's own domain (owner decision 2026-11-19)
-base_url: https://lei-commons.nfh.global   # serves /.well-known/dedi.index.json and /dedi/*
-data_base_url: https://lei-commons.nfh.global/data   # parts/<sha256>.parquet, <date>/manifest.json
+domain: null                        # the DeDi namespace: the site's own domain, from LC_SITE_DOMAIN (owner decision 2026-11-19)
+base_url: https://{domain}          # serves /.well-known/dedi.index.json and /dedi/*
+data_base_url: https://{domain}/data   # parts/<sha256>.parquet, <date>/manifest.json
 name: lei-commons
 description: >-
   An open, AI-run directory of legal entities in LEI-compatible form, built from GLEIF and
@@ -30,7 +36,7 @@ key:
   # kms: a Cloud KMS EC_SIGN_ED25519 key version (KMS signs raw messages; check its request size
   # limit against the countries file, about 0.5 MB, before switching).
   signer: seed
-  ref: projects/lei-commons-prod/secrets/dedi-signing-key
+  ref: projects/{project}/secrets/dedi-signing-key
   # Extra public keys to list (rotation: add the new key here, sign with it, then drop the old one).
   also_list: []
 

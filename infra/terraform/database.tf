@@ -8,7 +8,7 @@
 # loader identity can read it.
 
 # Reached through Private Service Connect: the database gets one private
-# address inside the jobs network. No network peering, which nfh.global's
+# address inside the jobs network. No network peering, which the owner's organisation's
 # compute.restrictVpcPeering policy forbids (and which would link our network
 # to another). Cloud SQL only offers this when an instance is created.
 # Its own small subnet: Cloud Run's direct network access takes addresses from

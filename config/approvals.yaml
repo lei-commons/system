@@ -12,12 +12,15 @@
 # Patterns: paths from the repository root; * matches within a directory, ** across directories.
 
 context: owner-approval
-owner_login: pramodkvarma
+# The instance's own values are not here (the code is public; docs repository, 04-designs/instance-separation.md).
+# They come from the environment (lc_core.approval_rules.load):
+#   OWNER_LOGIN                  the owner's GitHub login, whom sensitive pull requests are assigned to: the
+#                                owner-approval workflow sets it from the organisation's OWNER_LOGIN
+#   LC_GUARDIAN_APP_ID           the guardian App's ID and its installation's ID: the site's settings, from the
+#   LC_GUARDIAN_INSTALLATION_ID  Terraform variables guardian_app_id and guardian_installation_id
+#   LC_GUARDIAN_KEY_SECRET       optional: the App key's secret, if not github-app-<name> (bootstrap/github-apps.sh)
 github_app:
   name: lei-commons-guardian      # statuses: write; pull requests and contents: read (docs/github-apps.md)
-  app_id: 5655569
-  installation_id: 179552998
-  key_secret: github-app-lei-commons-guardian
 # One exception, decided in code (lc_core.approval_rules.promotion_only; owner decision 2026-11-22): a pull request
 # that only promotes sources from trial to production (registry stage, the rendered cycle, tests, docs) passes
 # without the owner's approval. docs/source-trials.md.
@@ -29,6 +32,8 @@ sensitive_paths:
   - "config/**"
   - "constitution.md"
   - "scripts/check_system_state.py"
+  - "scripts/check_instance_values.py"   # the guard that keeps instance values out of this public repository
+  - "scripts/instance_denylist.sha256"
   - "agents/**"
   - "ledger/**"         # the ledger repositories' workflow, installed from here
   - "private-repos/**"  # the private repositories' owner-approval workflow, installed from here

@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("owner_approval_status", ROOT / "scripts" / "owner_approval_status.py")
 oas = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(oas)
-RULES = oas.load()
+RULES = oas.load(env={"OWNER_LOGIN": "the-owner"})
 REPO, SHA = "lei-commons/system", "abc1234def"
 
 
@@ -47,8 +47,8 @@ class FakeGitHub:
         return [b for m, p, b in self.calls if m == "POST" and f"/{kind}" in p]
 
 
-def run(gh):
-    return oas.run(gh, REPO, 7, SHA, RULES, "https://site.test/admin/#/approvals", log=lambda *a: None)
+def run(gh, rules=RULES, admin_url="https://site.test/admin/#/approvals"):
+    return oas.run(gh, REPO, 7, SHA, rules, admin_url, log=lambda *a: None)
 
 
 def test_ordinary_changes_pass_at_once():
@@ -64,11 +64,31 @@ def test_sensitive_changes_wait_for_the_owner_and_comment_once():
     assert run(gh) == "pending"
     (status,) = gh.posted("statuses")
     assert status["state"] == "pending" and status["target_url"].endswith("/admin/#/approvals")
-    assert gh.posted("assignees") == [{"assignees": [RULES.owner_login]}]
+    assert gh.posted("assignees") == [{"assignees": ["the-owner"]}]
     (comment,) = gh.posted("comments")
     assert "`infra/terraform/site_lb.tf`" in comment["body"] and "docs/admin.md" not in comment["body"]
     run(gh)  # a new push: pending again, but no second comment
     assert len(gh.posted("comments")) == 1 and len(gh.posted("statuses")) == 2
+
+
+def test_without_the_instance_values_it_still_gates_but_shows_no_address_and_assigns_nobody():
+    # The workflow gives no domain (a public pull request's comment would show it); a private repository's call
+    # may get no owner login either.
+    gh = FakeGitHub([{"filename": "infra/terraform/site_lb.tf"}])
+    assert run(gh, rules=oas.load(env={}), admin_url=None) == "pending"
+    (status,) = gh.posted("statuses")
+    assert status["state"] == "pending" and "target_url" not in status
+    assert gh.posted("assignees") == []
+    (comment,) = gh.posted("comments")
+    assert "the admin page's Approvals" in comment["body"] and "https://" not in comment["body"]
+
+
+def test_the_admin_address_comes_only_from_the_environment():
+    assert oas.admin_url({}) is None and oas.admin_url({"LC_SITE_DOMAIN": " "}) is None
+    assert oas.admin_url({"LC_SITE_DOMAIN": "dir.example.org"}) == "https://dir.example.org/admin/#/approvals"
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "owner-approval.yml").read_text())
+    step = next(s for s in wf["jobs"]["owner-approval"]["steps"] if s.get("name") == "Set the owner-approval status")
+    assert "LC_SITE_DOMAIN" not in step["env"] and "OWNER_LOGIN" in step["env"]
 
 
 def test_a_rename_out_of_a_sensitive_path_counts():

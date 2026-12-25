@@ -5,7 +5,8 @@ authentication before the directory opens to the public.
 
 ## Where
 
-`https://<domain>/admin/` (config/site.yaml `domain` and `admin`). It is the only place for owner actions: the
+`https://<domain>/admin/` (the domain is the Terraform variable `site_domain`, never in this repository; the admin
+settings are config/site.yaml `admin`). It is the only place for owner actions: the
 separate owner console (`owner-console`, its own run.app address) was retired on 2026-11-22. It holds:
 
 - **System**: the cycle, jobs, control state, and every owner action (pause, stop, resume, manual mode,

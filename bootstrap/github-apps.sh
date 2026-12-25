@@ -2,7 +2,7 @@
 # Stores the lei-commons GitHub Apps' private keys in Secret Manager.
 # Run as the owner, in Cloud Shell, while creating the Apps from
 # bootstrap/github-apps.html:
-#   ./bootstrap/github-apps.sh lei-commons-prod
+#   ./bootstrap/github-apps.sh <project-id>
 # Keys go from GitHub straight into Secret Manager and are never printed.
 set -euo pipefail
 

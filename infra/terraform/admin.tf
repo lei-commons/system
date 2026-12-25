@@ -27,7 +27,7 @@ resource "google_secret_manager_secret_iam_member" "site_totp" {
 resource "google_secret_manager_secret_iam_member" "site_guardian_key" {
   count = length(var.app_key_readers) > 0 ? 1 : 0
 
-  secret_id = "projects/${var.project_id}/secrets/${yamldecode(file("${path.module}/../../config/approvals.yaml")).github_app.key_secret}"
+  secret_id = "projects/${var.project_id}/secrets/github-app-${yamldecode(file("${path.module}/../../config/approvals.yaml")).github_app.name}"
   role      = "roles/secretmanager.secretAccessor"
   member    = google_service_account.sa["site"].member
 }

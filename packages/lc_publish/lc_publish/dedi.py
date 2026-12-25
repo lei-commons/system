@@ -77,6 +77,7 @@ class Config:
     files_hours: int
     manifest_hours: int
     registries: dict
+    configured: bool = True  # False: the instance's domain or project wasn't given (placeholders stand in)
 
     def url(self, obj: str) -> str:
         return self.base_url + SERVED.get(obj, "/" + obj)
@@ -97,15 +98,32 @@ def _default_path() -> Path:
     raise FileNotFoundError("config/dedi.yaml")
 
 
-def load_config(path=None) -> Config:
-    """config/dedi.yaml, checked: anything missing, unknown or out of range stops the DeDi step."""
-    raw = yaml.safe_load(Path(path or os.environ.get("LC_DEDI_CONFIG") or _default_path()).read_text(encoding="utf-8"))
+PLACEHOLDER_DOMAIN, PLACEHOLDER_PROJECT = "example.org", "example-project"
+NOT_CONFIGURED = "DeDi needs the instance's domain and project: LC_SITE_DOMAIN and GCP_PROJECT_ID (Terraform sets them)"
+
+
+def load_config(path=None, env=None) -> Config:
+    """config/dedi.yaml, checked: anything missing, unknown or out of range stops the DeDi step.
+
+    The instance's own values come from the environment (the code is public): ``{domain}`` in the URLs is
+    LC_SITE_DOMAIN (or the file's ``domain``, in a private overlay) and ``{project}`` in the key's name is
+    GCP_PROJECT_ID. Without them the configuration still reads, with placeholders, so it can be checked anywhere;
+    ``configured`` is then False and nothing is published."""
+    env = os.environ if env is None else env
+    raw = yaml.safe_load(Path(path or env.get("LC_DEDI_CONFIG") or _default_path()).read_text(encoding="utf-8"))
     top = {"version", "enabled", "domain", "base_url", "data_base_url", "name", "description", "key", "freshness_hours",
            "registries"}
     _keys(raw, top, "dedi.yaml")
     if raw["version"] != 1:
         raise ValueError("dedi.yaml: version must be 1")
-    domain = raw["domain"]
+    given_domain = (env.get("LC_SITE_DOMAIN") or "").strip() or raw["domain"]
+    project = (env.get("GCP_PROJECT_ID") or "").strip()
+    domain = given_domain or PLACEHOLDER_DOMAIN
+    _keys(raw["key"], {"kid", "signer", "ref", "also_list"}, "dedi.yaml key")
+    configured = bool(given_domain) and (bool(project) or "{project}" not in str(raw["key"]["ref"]))
+    raw = {**raw, "base_url": str(raw["base_url"]).replace("{domain}", str(domain)),
+           "data_base_url": str(raw["data_base_url"]).replace("{domain}", str(domain)),
+           "key": {**raw["key"], "ref": str(raw["key"]["ref"]).replace("{project}", project or PLACEHOLDER_PROJECT)}}
     if not isinstance(domain, str) or "/" in domain or ":" in domain or "." not in domain or domain != domain.lower():
         raise ValueError("dedi.yaml: domain must be a lower-case host name")
     for k in ("base_url", "data_base_url"):
@@ -135,7 +153,8 @@ def load_config(path=None) -> Config:
     return Config(enabled=bool(raw["enabled"]), domain=domain, base_url=raw["base_url"], data_base_url=raw["data_base_url"],
                   name=raw["name"], description=" ".join(str(raw["description"]).split()), kid=key["kid"],
                   signer=key["signer"], ref=key["ref"], also_list=tuple(key["also_list"] or ()),
-                  files_hours=int(fresh["files"]), manifest_hours=int(fresh["manifest"]), registries=regs)
+                  files_hours=int(fresh["files"]), manifest_hours=int(fresh["manifest"]), registries=regs,
+                  configured=configured)
 
 
 def _keys(d, allowed: set, where: str):
@@ -322,6 +341,8 @@ def build_set(cfg: Config, signer: jws.Signer, inputs: Inputs, now: datetime) ->
     Raises dd.DeDiError (or ValueError) on any problem."""
     if not cfg.enabled:
         raise PublishError("DeDi publication is disabled in config/dedi.yaml")
+    if not cfg.configured:
+        raise PublishError(NOT_CONFIGURED)
     files_until = now + timedelta(hours=cfg.files_hours)
     builders = {"data-sources": lambda: data_source_records(cfg, inputs.sources, inputs.effective, inputs.latest),
                 "countries": lambda: country_records(cfg, inputs.latest, inputs.anchor, inputs.anchor_sha256, inputs.signed),
@@ -610,6 +631,9 @@ def _status(bucket, status: dict) -> None:
 def check(bucket, cfg: Config, *, now=None, min_hours_left: float = 12) -> dict:
     """The independent check (dedi-check job, status.yml): is the published set valid, current and not about
     to go stale?"""
+    if not cfg.configured:
+        return {"ok": False, "problems": [NOT_CONFIGURED], "files": {},
+                "checkedAt": dd.utc(now or datetime.now(timezone.utc))}
     latest = json.loads(_read(bucket, "latest.json") or b"null") or {}
     return check_set(cfg, lambda o: _read(bucket, o), now=now, expected_date=latest.get("date"),
                      min_hours_left=min_hours_left)

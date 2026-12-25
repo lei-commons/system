@@ -38,8 +38,8 @@ def test_patterns_respect_directories():
     ({"sensitive_paths": []}, "sensitive_paths"),
     ({"sensitive_paths": ["/absolute"]}, "sensitive_paths"),
     ({"github_app": {"name": "x", "app_id": 0, "installation_id": 1, "key_secret": "s"}}, "app_id"),
-    ({"github_app": {"name": "x", "app_id": 1, "installation_id": 1, "key_secret": ""}}, "key_secret"),
-    ({"owner_login": ""}, "owner_login"),
+    ({"github_app": {"name": "x", "app_id": 1, "installation_id": "two", "key_secret": "s"}}, "installation_id"),
+    ({"github_app": {"name": "", "app_id": 1, "installation_id": 2}}, "name"),
 ])
 def test_a_bad_config_is_refused(tmp_path, change, error):
     good = {"context": "owner-approval", "owner_login": "o", "sensitive_paths": ["infra/**"],
@@ -47,7 +47,40 @@ def test_a_bad_config_is_refused(tmp_path, change, error):
     path = tmp_path / "approvals.yaml"
     path.write_text(yaml.safe_dump({**good, **change}))
     with pytest.raises(ValueError, match=error):
-        load(path)
+        load(path, env={})
+
+
+# ---- the instance's own values come from the environment (the code is public) ----
+
+def test_the_committed_config_holds_no_instance_values():
+    data = yaml.safe_load((Path(__file__).resolve().parents[3] / "config" / "approvals.yaml").read_text())
+    assert "owner_login" not in data and set(data["github_app"]) == {"name"}
+    rules = load(env={})
+    assert (rules.owner_login, rules.app_id, rules.installation_id) == ("", None, None)
+    assert rules.key_secret == "github-app-lei-commons-guardian"  # the key's usual secret (bootstrap/github-apps.sh)
+
+
+def test_the_environment_gives_the_instance_values():
+    rules = load(env={"OWNER_LOGIN": " the-owner ", "LC_GUARDIAN_APP_ID": "1234567",
+                      "LC_GUARDIAN_INSTALLATION_ID": "12345678", "LC_GUARDIAN_KEY_SECRET": "elsewhere"})
+    assert (rules.owner_login, rules.app_id, rules.installation_id, rules.key_secret) == (
+        "the-owner", 1234567, 12345678, "elsewhere")
+
+
+def test_the_environment_wins_over_a_private_overlay(tmp_path):
+    path = tmp_path / "approvals.yaml"
+    path.write_text(yaml.safe_dump({"context": "c", "owner_login": "file-owner", "sensitive_paths": ["infra/**"],
+                                    "github_app": {"name": "x", "app_id": 5, "installation_id": 6}}))
+    assert (load(path, env={}).owner_login, load(path, env={}).app_id) == ("file-owner", 5)
+    rules = load(path, env={"OWNER_LOGIN": "env-owner", "LC_GUARDIAN_APP_ID": "7"})
+    assert (rules.owner_login, rules.app_id, rules.installation_id) == ("env-owner", 7, 6)
+    with pytest.raises(ValueError, match="LC_GUARDIAN_APP_ID"):
+        load(path, env={"LC_GUARDIAN_APP_ID": "-3"})
+
+
+def test_the_guard_is_itself_sensitive():
+    assert load(env={}).sensitive(["scripts/check_instance_values.py", "scripts/instance_denylist.sha256"]) == [
+        "scripts/check_instance_values.py", "scripts/instance_denylist.sha256"]
 
 
 # ---- promotion of trial sources: no approval needed (owner decision 2026-11-22) ----

@@ -172,14 +172,41 @@ def test_the_committed_config_is_valid(cfg):
     (lambda c: c["registries"].pop("countries"), "missing"),
     (lambda c: c["registries"]["snapshots"].update(max_records=0), "1..5000"),
 ])
-def test_bad_config_is_refused(tmp_path, edit, why):
+def test_bad_config_is_refused(tmp_path, monkeypatch, edit, why):
     import yaml
+    monkeypatch.delenv("LC_SITE_DOMAIN")  # the file's own domain counts (a private overlay's)
     raw = yaml.safe_load((ROOT / "config" / "dedi.yaml").read_text())
     edit(raw)
     path = tmp_path / "bad.yaml"
     path.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match=why):
         dedi.load_config(path)
+
+
+def test_the_instance_values_come_from_the_environment(tmp_path, monkeypatch):
+    cfg = dedi.load_config(env={"LC_SITE_DOMAIN": "dir.example.net", "GCP_PROJECT_ID": "acme-test"})
+    assert cfg.configured and cfg.domain == "dir.example.net" and cfg.base_url == "https://dir.example.net"
+    assert cfg.data_base_url == "https://dir.example.net/data"
+    assert cfg.ref == "projects/acme-test/secrets/dedi-signing-key"
+
+
+@pytest.mark.parametrize("env", [{}, {"LC_SITE_DOMAIN": "dir.example.net"}, {"GCP_PROJECT_ID": "acme-test"}])
+def test_without_the_instance_values_it_reads_but_publishes_nothing(env, signer):
+    cfg = dedi.load_config(env=env)  # placeholders stand in, so the config can be checked anywhere (CI)
+    assert not cfg.configured and cfg.base_url.split("/")[2] == cfg.domain
+    bucket, events = FakeBucket(), []
+    seed_bucket(bucket)
+    with pytest.raises(dedi.PublishError, match="LC_SITE_DOMAIN"):
+        do_publish(bucket, cfg, signer, events=events)
+    assert set(objects(bucket)) == {"dedi/status.json"}  # only the failure, for the System page
+    assert read(bucket, "dedi/status.json")["ok"] is False
+    report = dedi.check(bucket, cfg, now=T0)
+    assert not report["ok"] and "LC_SITE_DOMAIN" in report["problems"][0]
+
+
+def test_the_committed_config_names_no_instance():
+    text = (ROOT / "config" / "dedi.yaml").read_text()
+    assert "{domain}" in text and "{project}" in text
 
 
 # ---- what is published -----------------------------------------------------------------------------------------

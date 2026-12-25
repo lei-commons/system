@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Installs the sync workflow and its settings in the ledger repositories.
 # Run by the owner's GitHub login (it writes a workflow file, which no App may).
-#   ./ledger/install.sh
+#   ./ledger/install.sh                 # the project: GCP_PROJECT_ID, else the organisation's variable of that name
+#   GCP_PROJECT_ID=<project-id> ./ledger/install.sh
 # Safe to rerun: it updates the workflow and the variables in place.
 set -euo pipefail
 
 ORG=lei-commons
-PROJECT=lei-commons-prod
+# The instance's project is never in this public code.
+PROJECT="${GCP_PROJECT_ID:-$(gh variable get GCP_PROJECT_ID --org "$ORG" 2>/dev/null || true)}"
+[ -n "$PROJECT" ] || { echo "set GCP_PROJECT_ID to the cloud project's ID" >&2; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 put_file() { # repo path message file
