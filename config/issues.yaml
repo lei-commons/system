@@ -1,0 +1,103 @@
+# The issue register (owner, 2026-12-25: "you need to have a monitoring mechanism to track errors, log them for action
+# in terms of any software/system fixes, and auto-fix them as part of daily cycles"). The final check-in
+# (services/checkin) turns every persistent problem of the day into a tracked issue, keeps it open until the part
+# that failed works again, and writes the register to the control bucket (issues.json, beside state.json, with each
+# open issue's evidence under issues/), where the admin page's Issues tab reads it (docs/issues.md).
+#
+# Only persistent problems are issues (owner, 2026-12-25): something still failing after all of the day's tries and
+# any recovery run. A failure that came right within the day (a later try worked) is never tracked; the daily email
+# counts it under "recovered on its own". The classes below decide what happens to each issue (lc_core.issues).
+#
+# Classes:
+# - outside:   the source is down or unreachable (5xx, no connection, a timeout reaching it). Its job is held
+#              automatically: from the next cycle it makes one try a day instead of the retry rounds, and the hold
+#              lifts by itself the first day the source answers. Not a fault of ours, so the day is ATTENTION, not FAILED.
+# - ours:      a fault on our side (code, config, a model ID): the fix queue. Emailed once it has lasted alert.ours_after_days.
+# - owner:     needs the owner (an approval, a credential, a refusal to take up with the source). Emailed the day it opens.
+#
+# Rules: the first whose `when` matches an outcome decides its class. `when` compares fields of the outcome:
+# component (source, trial, quality, web-claims, cycle, dedi, checkin, github, network), state, error (an
+# exception's type), status (HTTP status; "5xx" matches 500-599, null matches "no status"), rule (the gateway's conduct
+# rule), refused, outcome, waiting, auto. A list matches any of its values. `hold: true` holds the source's job (for
+# the images in holds.images). `action` is what the register shows as the next step ({status} is filled in).
+version: 1
+
+rules:
+  - when: {component: [source, trial], state: unavailable, auto: true}
+    class: outside
+    action: "held automatically: one try a day; the hold lifts by itself the first day the source answers"
+  - when: {component: [source, trial], state: unavailable}
+    class: outside
+    action: "the publisher announced an outage (config/sources.yaml unavailable): nothing to do until it ends"
+  - when: {component: trial, state: invalid}
+    class: owner
+    action: "failed on 3 separate days and marked invalid: re-approve it on Data sources once fixed, or leave it"
+  - when: {waiting: [waiting-for-credential]}
+    class: owner
+    action: "set its credential on the admin page (Data sources)"
+  - when: {rule: [sftp-credential-missing, sftp-login-refused]}
+    class: owner
+    action: "the login is refused: check the source's published credential and correct it on Data sources"
+  - when: {rule: [credential-unreadable]}
+    class: owner
+    action: "the gateway can't read the credential: rerun the bootstrap"
+  - when: {waiting: [waiting-for-credential-access]}
+    class: owner
+    action: "the gateway can't read the credential: rerun the bootstrap"
+  # A refusal is never worked around (constitution; CLAUDE.md): the source is left alone and the owner asks it.
+  - when: {refused: true}
+    class: owner
+    hold: true
+    action: "the source refuses us (HTTP {status}): ask it, through the owner, to allow us, or supply its file by hand"
+  - when: {status: [401, 403, 451]}
+    class: owner
+    hold: true
+    action: "the source refuses us (HTTP {status}): ask it, through the owner, to allow us, or supply its file by hand"
+  - when: {status: [429]}
+    class: outside
+    hold: true
+    action: "the source asks us to slow down (HTTP 429): held, one try a day"
+  - when: {component: [source, trial], status: ["5xx"]}
+    class: outside
+    hold: true
+    action: "the source is down (HTTP {status}): held automatically, one try a day; lifts by itself when it answers"
+  - when: {component: [source, trial], rule: [upstream-error]}
+    class: outside
+    hold: true
+    action: "the source can't be reached (the gateway's request to it failed): held automatically, one try a day"
+  - when: {component: [source, trial], error: [FetchError, IncompleteDownload], status: [null]}
+    class: outside
+    hold: true
+    action: "the source can't be reached: held automatically, one try a day; lifts by itself when it answers"
+  - when: {component: [source, trial], error: [TimeoutError, ConnectionError, ConnectionResetError, ConnectionRefusedError,
+                                               RemoteDisconnected, IncompleteRead, SSLError, gaierror]}
+    class: outside
+    hold: true
+    action: "the source can't be reached ({error}): held automatically, one try a day; lifts by itself when it answers"
+  - when: {component: web-claims}
+    class: ours
+    action: "the pilot's model or fetch calls fail: check config/models.yaml's model IDs and that the model is enabled on Vertex AI"
+  - when: {component: quality}
+    class: ours
+    action: "map the source's status words in config/status.yaml"
+  - when: {component: checkin, state: recovery-not-started}
+    class: owner
+    action: "the day didn't finish and no recovery run started: the owner can run the cycle from the admin page"
+  - when: {}
+    class: ours
+    action: "a fault on our side: needs a code or config fix"
+
+holds:
+  # The job images that honour an automatic hold (services/ingest_bulk). Other sources' issues are tracked, not held.
+  images: [ingest-bulk]
+  # A hold this many days old becomes the owner's: the source may have moved, closed or changed its terms.
+  escalate_after_days: 7
+
+alert:
+  # An issue of class ours open on this many days is emailed (once); class owner is emailed the day it opens.
+  ours_after_days: 2
+
+# Closed issues stay in the register (and on the Issues tab) this many days.
+closed_kept_days: 30
+# An open issue whose part isn't observed at all for this many days (a source that left the registry) is closed.
+stale_after_days: 7

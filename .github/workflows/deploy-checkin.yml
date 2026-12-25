@@ -6,7 +6,7 @@ name: deploy-checkin
 on:
   push:
     branches: [main]
-    paths: ["services/checkin/**", "packages/lc_core/**", "config/cycle.yaml", "config/sources.yaml",
+    paths: ["services/checkin/**", "packages/lc_core/**", "config/cycle.yaml", "config/sources.yaml", "config/issues.yaml",
             ".github/workflows/deploy-checkin.yml"]
 
 permissions:
