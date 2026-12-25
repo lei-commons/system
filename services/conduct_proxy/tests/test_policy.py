@@ -259,6 +259,8 @@ def test_a_registry_host_that_is_also_a_browser_host_uses_the_browser_profile_on
 
 def test_slow_official_sites_get_a_longer_wait_within_bounds(policy):
     assert policy.upstream_timeouts["www2.sunat.gob.pe"] == 180 and "api.gleif.org" not in policy.upstream_timeouts
+    # large single exports from open-data portals start slowly (Pennsylvania 2026-12-04, Colombia 2026-12-25)
+    assert policy.upstream_timeouts["data.pa.gov"] >= 180 and policy.upstream_timeouts["www.datos.gov.co"] >= 180
     for bad in ({"example.com": 60}, {"www2.sunat.gob.pe": 5}, {"www2.sunat.gob.pe": 3600}):
         cfg = good_cfg()
         cfg["upstream_timeouts"] = bad
