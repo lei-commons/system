@@ -486,10 +486,11 @@ def _approvals(actions):
 
     rules = load()
     key = SecretStore(os.environ["GCP_PROJECT_ID"], rules.key_secret)
-    domain = os.environ.get("LC_SITE_DOMAIN", "")
+    # No link back to this site on the commit status: statuses on the public repository's pull requests would
+    # show the domain (docs repository, 04-designs/instance-separation.md).
     return Approvals(github=GitHubApp(rules.app_id, rules.installation_id, key.get), rules=rules,
                      verifier=actions.verifier, read_secret=actions.secret, record=actions.backend.record,
-                     admin_url=f"https://{domain}/admin/#/approvals" if domain else "")
+                     admin_url="")
 
 
 def choose_directory(bucket, open_database=None, load_snapshot=None):

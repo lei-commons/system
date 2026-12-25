@@ -41,18 +41,8 @@ MAX_BYTES = 8 * 1024 * 1024
 SKIP_DIRS = {".git", ".pytest_cache", ".ruff_cache", "node_modules", ".venv", "venv", "__pycache__", ".terraform"}
 
 # Files another pull request is changing at the time this guard landed: they are checked again (and taken off
-# this list) by the follow-up that scrubs them. Every entry says why it is here.
-PENDING = {
-    "services/site/tests/test_system.py": "changed by system#226/#227; its project placeholder follows",
-    "config/approvals.yaml": "its App IDs and owner login move to the environment in a separate, owner-approved PR",
-    "config/dedi.yaml": "its domain and project move to the environment in a separate, owner-approved PR",
-    "config/site.yaml": "its domain moves to a Terraform variable in a separate, owner-approved PR",
-    "ledger/install.sh": "its project moves to the environment in a separate, owner-approved PR",
-    "bootstrap/bootstrap.sh": "usage example, in a separate, owner-approved PR (bootstrap/** is sensitive)",
-    "bootstrap/build-gateway.sh": "usage example, in a separate, owner-approved PR (bootstrap/** is sensitive)",
-    "bootstrap/github-apps.sh": "usage example, in a separate, owner-approved PR (bootstrap/** is sensitive)",
-    "infra/terraform/database.tf": "a comment, in a separate, owner-approved PR (infra/** is sensitive)",
-}
+# this list) by the follow-up that scrubs them. Every entry says why it is here. None are left.
+PENDING: dict = {}
 
 PLACEHOLDER_PROJECTS = {"example-project", "my-project", "test-project", "project", "your-project"}
 PLACEHOLDER_BUCKET_PREFIXES = ("example", "test", "my-", "your-", "lc-", "bucket", "b/", "x/")

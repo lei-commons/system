@@ -4,7 +4,7 @@ import pytest
 
 from lc_site.system import BAD, BUSY, OK, SystemView
 
-P, R = "lei-commons-prod", "us-central1"
+P, R = "example-project", "us-central1"
 BASE = f"https://run.googleapis.com/v2/projects/{P}/locations/{R}"
 
 
