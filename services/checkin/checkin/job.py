@@ -28,9 +28,10 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from lc_core import cycle as cycle_config
+from lc_core import issues
 from lc_core.decisions import Recorder, log_bucket_name
 
-from checkin import report
+from checkin import evidence, observe, report
 
 COMPONENT = "job:checkin"
 GITHUB_LOG = "lc-github-runs"  # where the scheduled GitHub workflows report their outcomes
@@ -39,14 +40,18 @@ JOB_EVENTS = ("done", "already-done", "failed", "held", "source-unavailable", "b
               "download-failed", "gleif-rekeyed", "mapping-upgrade", "quality", "trial-invalid", "trial-invalidated",
               "built", "timings", "log-sealed", "log-unsealed", "dedi-published", "dedi-failed", "loaded",
               "incremental-failed", "dedi-check-ok", "dedi-check-failed", "fallback-used", "busy", "halted",
-              "recovery-started", "recovery-not-started", "checkin-cycle")
+              "recovery-started", "recovery-not-started", "checkin-cycle", "denied", "web-claims-run",
+              "waiting-for-credential", "waiting-for-credential-access", "waiting-for-gateway")
 WORKFLOW_EVENTS = ("source-failed", "trial-failed", "source-recovered-by-browser", "browser-fallback-failed",
                    "dedi-check-failed", "web-claims-failed", "checkin-failed")
 # Only these fields of an event are kept: counts, states, names and error types, never a message.
 KEEP = ("event", "source", "publish", "job", "round", "records", "total", "new_records", "existing_changed", "changes",
         "error", "refused", "status", "kind", "why", "date", "added", "changed", "deleted", "relationships", "mode",
         "seconds", "day", "events", "days", "quality", "total_s", "outcome", "repaired", "notStarted", "execution",
-        "recovery", "reason", "stage")  # reason: the gateway's conduct rule or our own wording, never a page's text
+        "recovery", "reason", "stage",  # reason: the gateway's conduct rule or our own wording, never a page's text
+        "rule", "auto", "since", "until",  # a denial's conduct rule; an automatic hold (lc_core.issues)
+        # the web-claims pilot's run: counts, and its last errors as type and status (web_claims ModelError.loggable)
+        "modelCalls", "modelErrors", "fetchErrors", "stoppedBy", "lastErrorModel", "lastErrorFetch", "lastErrorDenied")
 
 
 def log(record: dict) -> None:
@@ -55,6 +60,9 @@ def log(record: dict) -> None:
 
 def _keep(payload: dict) -> dict:
     out = {k: payload[k] for k in KEEP if k in payload}
+    for k in ("lastErrorModel", "lastErrorFetch", "lastErrorDenied"):
+        if isinstance(out.get(k), str):
+            out[k] = out[k][:80]
     if isinstance(out.get("error"), (dict, list)):  # a Workflows connector error: keep its kind only
         error = out["error"]
         out["error"] = (error.get("tags") or ["error"])[0] if isinstance(error, dict) else "error"
@@ -103,6 +111,18 @@ class Cloud:
     def bucket_json(self, bucket: str, name: str):
         blob = self.storage.bucket(self.buckets[bucket]).blob(name)
         return json.loads(blob.download_as_bytes()) if blob.exists() else None
+
+    def read_issues(self) -> dict:
+        """The issue register (lc_core.issues), {} before its first day."""
+        return self.bucket_json("control", issues.OBJECT) or {}
+
+    def write_issues(self, register: dict) -> None:
+        self.write_control(issues.OBJECT, register)
+
+    def write_control(self, name: str, data: dict) -> None:
+        """The check-in may write only the issue register and its evidence in the control bucket (checkin.tf)."""
+        blob = self.storage.bucket(self.buckets["control"]).blob(name)
+        blob.upload_from_string(json.dumps(data, sort_keys=True, indent=1), content_type="application/json")
 
     def start_cycle(self, argument: dict) -> str:
         r = self.http.post(f"{self.workflow}/executions", json={"argument": json.dumps(argument)}, timeout=30)
@@ -207,6 +227,13 @@ def collect_day(cloud, day: str, now: datetime, sources: list, settings: dict, m
                        # an error type, or the gateway's refusal reason (a conduct rule, never a page's content)
                        "error": next(((e.get("error") or e.get("reason") or "")[:80] for e in reversed(events)
                                       if e.get("event") in ("failed", "denied")), None),
+                       # the same failure's type, HTTP status and conduct rule, for the issue register's class
+                       "failure": next(({k: e.get(k) for k in ("error", "status", "rule", "refused") if e.get(k) is not None}
+                                        | ({"error": "Denied"} if e.get("event") == "denied" else {})
+                                        for e in reversed(events) if e.get("event") in ("failed", "denied")), None),
+                       "waitingFor": next((e["event"] for e in reversed(events) if e.get("event", "").startswith("waiting-for-")), None),
+                       "unavailable": next(({k: e.get(k) for k in ("auto", "since", "until") if e.get(k) is not None}
+                                            for e in reversed(events) if e.get("event") == "source-unavailable"), None),
                        # the report's sample stays in the bucket: only its summary counts come here
                        "report": {k: rep.get(k) for k in ("records", "statusUnmapped", "anomalies", "mainShapeShare")} if rep else None,
                        "validity": f.attempt(f"{p['id']}'s validity", lambda b=p["id"]: cloud.bucket_json("data", f"trials/{b}/validity.json"))})
@@ -314,6 +341,11 @@ def stage_final(cloud, now, sources, settings, record, args=None, day=None, late
     facts = collect_day(cloud, day, now, sources, settings, me=me, executions=executions)
     facts["late"] = late
     judged = report.judge(facts, settings)
+    register = track_issues(cloud, facts, judged, sources, settings, now, record)
+    if register is not None:
+        tally = issues.counts(register)
+        judged["needs"] += [f"{a['label']}: {a['action']}" for a in register.get("alerts", [])]
+        facts["openIssues"] = tally
     lines = report.summary(facts, judged)
     entry = {"event": "checkin-report", "day": day, "verdict": judged["verdict"], **lines,
              "details": {k: judged[k] for k in ("sources", "trials", "github", "timings")}
@@ -321,6 +353,69 @@ def stage_final(cloud, now, sources, settings, record, args=None, day=None, late
                 "late": late, "unavailable": facts.get("unavailable")}}
     record(entry)
     return entry
+
+
+def track_issues(cloud, facts: dict, judged: dict, sources: list, settings: dict, now: datetime, record):
+    """The issue register (lc_core.issues): fold the day into it, write it back, log what changed (the decision log
+    keeps the openings, closings and holds), and say once which issues the owner should hear about. Returns the
+    register with the day's ``alerts``, or None if it couldn't be read (then nothing is written: an unread register
+    is never overwritten)."""
+    rules = settings.get("issues")
+    if not rules:
+        return None
+    try:
+        register = cloud.read_issues()
+    except Exception as exc:  # noqa: BLE001
+        record({"event": "issue-register-failed", "stage": "read", "error": type(exc).__name__})
+        facts.setdefault("unavailable", []).append(f"the issue register ({type(exc).__name__})")
+        return None
+    seen = observe.observations(facts, judged, sources)
+    register, events, alerts = issues.update(register, seen, facts["day"], rules, _utc(now))
+    write_evidence(cloud, register, facts, now, record)
+    try:
+        cloud.write_issues(register)
+    except Exception as exc:  # noqa: BLE001
+        record({"event": "issue-register-failed", "stage": "write", "error": type(exc).__name__})
+        facts.setdefault("unavailable", []).append(f"the issue register, writing ({type(exc).__name__})")
+        return None
+    for event in events:
+        record(event)
+    tally = issues.counts(register)
+    # Counts, classes, states and keys (a part and an error type): safe for the public logs that status.yml prints.
+    record({"event": "issue-register", "day": facts["day"], "counts": tally, "holds": sorted(register.get("holds", {})),
+            "issues": [{k: i.get(k) for k in ("key", "class", "state", "daysSeen", "firstSeen", "held")}
+                       for i in issues.open_issues(register)]})
+    if alerts:  # emailed by its own log-based alert (infra/terraform/checkin.tf), the day they arise
+        items = "; ".join(f"{a['label']} ({a['class']}, {a['daysSeen']} day(s)): {a['action']}" for a in alerts)
+        record({"event": "issues-need-owner", "day": facts["day"], "count": len(alerts),
+                "subject": f"lei-commons {facts['day']}: {len(alerts)} issue(s) need action",
+                "items": items if len(items) <= report.LABEL_MAX else items[:report.LABEL_MAX - 1] + "…"})
+    return {**register, "alerts": alerts}
+
+
+def write_evidence(cloud, register: dict, facts: dict, now: datetime, record) -> int:
+    """Each issue open today gets its evidence for the day, issues/<key>/<day>.json (evidence.py, docs/issues.md): the
+    issue, its job's events of the day and the exception's frames, scrubbed. The register notes the path. Never
+    raises: evidence that can't be gathered is logged and the register is still written."""
+    day, written = facts["day"], 0
+    runs = facts.get("runs") or []
+    start = runs[0]["start"] if runs and runs[0].get("start") else f"{day}T00:00:00Z"
+    for issue in issues.open_issues(register):
+        if issue.get("lastSeen") != day:
+            continue
+        name = issues.evidence_name(issue["key"], day)
+        try:
+            entries = []
+            if issue.get("job"):
+                entries = cloud.entries(f'resource.type="cloud_run_job" AND resource.labels.job_name="{issue["job"]}" '
+                                        f'AND timestamp>="{start}" AND timestamp<"{_utc(now)}"', 1500)
+            cloud.write_control(name, evidence.bundle(issue, entries, KEEP + ("message",), day))
+            issue["evidence"] = name
+            written += 1
+        except Exception as exc:  # noqa: BLE001  (once: e.g. no write access before the bootstrap rerun)
+            record({"event": "issue-evidence-failed", "key": issue["key"], "error": type(exc).__name__})
+            break
+    return written
 
 
 def parse(argv=None):
@@ -348,7 +443,8 @@ def main(argv=None) -> int:
 
     args = parse(argv)
     s = cycle_config.load()
-    settings = {**s["checkin"], "timeouts": s["timeout_minutes"], "dedi_check_utc": s["dedi_check_utc"]}
+    settings = {**s["checkin"], "timeouts": s["timeout_minutes"], "dedi_check_utc": s["dedi_check_utc"],
+                "issues": issues.load()}
     if not settings["enabled"]:
         log({"event": "checkin-disabled"})
         return 0

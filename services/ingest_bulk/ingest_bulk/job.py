@@ -215,6 +215,20 @@ def trial_outcome(source: str, store, outcome: str, ended: dict, log=log, **kw) 
                             "message": ended.get("reason") or f"the run ended {outcome}"})
 
 
+def still_down(source: str, hold: dict, failure: dict, component: str, log=log, holds_on=None) -> bool:
+    """A held source's one try a day (lc_core.issues): if it failed the way that held it (down, unreachable, refusing
+    us), log ``source-unavailable`` (automatic) and return True: the run ends cleanly, so the cycle doesn't retry it
+    and a trial doesn't count a failed day. Any other failure is reported as usual."""
+    from lc_core import issues
+
+    if not hold or not (holds_on or issues.holds_on)(failure, component):
+        return False
+    log({"event": "source-unavailable", "source": source, "auto": True, "since": hold.get("since"),
+         "error": failure.get("error") or "Denied", **{k: failure[k] for k in ("status", "rule") if failure.get(k) is not None},
+         "why": f"held automatically since {hold.get('since')}: still down on today's one try"})
+    return True
+
+
 def cleanup(source: str, bucket, log=log) -> int:
     """LC_CLEANUP=1: a trial that left the registry. Delete its reports, every version, and stop. The deploy
     workflow runs this once, then deletes the job (docs/source-trials.md)."""
@@ -228,6 +242,7 @@ def cleanup(source: str, bucket, log=log) -> int:
 def main() -> int:
     from google.cloud import storage
 
+    from lc_core.issues import hold_for
     from lc_core.sources import stage as stage_of
     from lc_core.sources import unavailable
     from lc_ingest import trials
@@ -243,6 +258,7 @@ def main() -> int:
     on_trial = stage_of(profile.source) == "trial"
     # A trial keeps only its reports, apart from every store; production writes the source's store.
     store = GcsStore(bucket, f"{TRIALS}/{profile.source}" if on_trial else profile.store)
+    hold, component = None, "trial" if on_trial else "source"
     try:
         if on_trial and not trial_gate(profile.source, store, log=record):
             return 0  # marked invalid: not processed until the owner re-approves it (lc_core.validity)
@@ -250,6 +266,11 @@ def main() -> int:
         if down:  # the publisher announced an outage: its host is left alone, and nothing counts as a failure
             record({"event": "source-unavailable", "source": profile.source, **down})
             return 0
+        # Down on every try of an earlier day: held by the check-in (lc_core.issues). One try a day; the hold lifts by
+        # itself the first day the source answers.
+        hold = hold_for(profile.source)
+        if hold:
+            record({"event": "source-held-try", "source": profile.source, "since": hold.get("since")})
         if not on_trial:  # promoted (or never on trial): whatever a trial left is deleted, within a day of promotion
             deleted = trials.remove(client.bucket(bucket), profile.source)
             if deleted:
@@ -267,6 +288,8 @@ def main() -> int:
         outcome, waiting_event = settle(profile.source, outcome, ended)
         if waiting_event:
             record(waiting_event)
+        if outcome == "denied" and still_down(profile.source, hold, {"error": "Denied", **ended}, component, log=record):
+            return 0
         health.note(store, outcome=outcome, log=record)  # a browser fallback reads it (ingest_browser)
         if profile.tidy:  # an owner-supplied source: its processed bundles go (lc_ingest.owner_supplied)
             profile.tidy(client.bucket(bucket), profile.source, store.read_manifest()["processed"],
@@ -282,6 +305,8 @@ def main() -> int:
         outcome = "busy"
     except Exception as exc:
         failed = failure(exc)
+        if not isinstance(exc, SystemHalted) and still_down(profile.source, hold, failed, component, log=record):
+            return 0
         record(failed)
         health.note(store, failure=failed, log=record)
         if on_trial and not isinstance(exc, SystemHalted):  # a system problem (e.g. approvals unreadable), not the source's

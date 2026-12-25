@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from lc_core import issues as issue_register
+
 IST = timezone(timedelta(hours=5, minutes=30))
 OK, ATTENTION, FAILED = "ok", "attention", "failed"
 LABEL_MAX = 900  # each emailed line stays under the log-based alert's label limit
@@ -65,17 +67,24 @@ def source_outcomes(facts: dict) -> list:
         job = src["job"]
         events = facts.get("jobEvents", {}).get(job, [])
         fail = _last(events, "failed")
+        denied = _last(events, "denied")
+        if denied and (not fail or (denied.get("ts") or "") > (fail.get("ts") or "")):
+            fail = {"error": "Denied", "rule": denied.get("rule")}  # the gateway refused the run's request
         row = {"id": src["id"], "job": job, "label": src.get("label") or src["id"], "tries": retried.get(job, 0) + 1}
         done = _last(events, "done")
         if done:
             row.update(new=done.get("new_records", 0), changed=done.get("existing_changed", 0), total=done.get("total"))
-        if _last(events, "source-unavailable"):
-            row["state"] = "unavailable"  # the site's maintenance notice while this month's file is in (no retries)
+        unavailable = _last(events, "source-unavailable")
+        if unavailable:
+            # an announced outage, the site's maintenance notice, or an automatic hold's daily try finding it still down
+            row["state"] = "unavailable"
+            row.update({k: unavailable[k] for k in ("auto", "since", "until") if unavailable.get(k) is not None})
         elif job in failed_jobs:
             row["state"] = "refused" if fail and fail.get("refused") else "failed"
             row["error"] = (fail or {}).get("error") or "unknown"
-            if fail and fail.get("status"):
-                row["status"] = fail["status"]
+            for k in ("status", "rule"):
+                if fail and fail.get(k) is not None:
+                    row[k] = fail[k]
         elif row["tries"] > 1:
             row.update(state="recovered", error=(fail or {}).get("error") or "an earlier try failed")
         else:
@@ -98,8 +107,11 @@ def trial_outcomes(facts: dict) -> list:
         # trials/<source>/validity.json (lc_core.validity): failedDays lists the failing UTC days, invalid the mark
         if validity.get("invalid"):
             row["state"] = "invalid"
+        elif t.get("unavailable") is not None and not t.get("quality"):
+            row.update(state="unavailable", **t["unavailable"])  # announced outage or automatic hold: not a failed day
         elif t.get("failedToday"):
-            row.update(state="failed", error=t.get("error") or "unknown", failedDays=len(validity.get("failedDays") or []))
+            row.update(state="failed", error=t.get("error") or "unknown", failedDays=len(validity.get("failedDays") or []),
+                       failure=t.get("failure") or {})
         elif quality.get("records") is not None:
             unmapped, anomalies = quality.get("statusUnmapped"), sum((quality.get("anomalies") or {}).values())
             shape = quality.get("mainShapeShare")
@@ -109,6 +121,8 @@ def trial_outcomes(facts: dict) -> list:
                        mainShapeShare=shape, checks=checks, ready=all(checks.values()), new=bool(t.get("quality")))
         else:
             row["state"] = "waiting"
+            if t.get("waitingFor"):
+                row["waitingFor"] = t["waitingFor"]
         rows.append(row)
     return rows
 
@@ -202,9 +216,18 @@ def judge(facts: dict, settings: dict) -> dict:
         else:
             flag(FAILED, f"{(final_run or first).get('stopped') or first['stopped']} failed: the day's snapshot and load didn't "
                          "finish (the day before's data is served)")
+    rules = settings.get("issues")  # config/issues.yaml (lc_core.issues): a source that is down isn't our failure
     for s in sources:
-        if s["state"] == "failed":
+        outside = s["state"] == "failed" and rules and issue_register.classify(
+            {"component": "source", **{k: s.get(k) for k in ("state", "error", "status", "rule")}}, rules)["class"] == "outside"
+        if outside:
+            why = f"HTTP {s['status']}" if s.get("status") else s.get("rule") or s.get("error")
+            flag(ATTENTION, f"{s['label']} was down or unreachable on all {s['tries']} tries ({s.get('error')}, {why}); it keeps "
+                            "its last good data, and from the next cycle it is held: one try a day until it answers")
+        elif s["state"] == "failed":
             flag(FAILED, f"{s['label']} failed after {s['tries']} tries ({s.get('error')}); it keeps its last good data and the next cycle tries again")
+        elif s["state"] == "unavailable" and s.get("auto"):
+            flag(ATTENTION, f"{s['label']} is still down (held since {s.get('since')}; one try today)")
         elif s["state"] in OUTSIDE:
             what = "was down for maintenance (nothing missed)" if s["state"] == "unavailable" else f"refused us (HTTP {s.get('status', '?')})"
             flag(ATTENTION, f"{s['label']} {what}")
@@ -295,7 +318,11 @@ def summary(facts: dict, judged: dict) -> dict:
                        + (" (checks pass)" if t.get("ready") else "") for t in judged["trials"]) or "none"
     github = "; ".join(f"{g['repo'].split('/', 1)[1]} {g['workflow']} {g['state']}" + (f" ({g['detail']})" if g.get("detail") else "")
                        for g in judged["github"]) or "none expected"
-    other = f"Cloud NAT dropped {(facts.get('nat') or {}).get('dropped', '?')} in 24 h"
+    tally = facts.get("openIssues")
+    other = (f"open issues {tally['open']}" + (" (" + ", ".join(f"{tally[c]} {c}" for c in ("owner", "ours", "outside")
+                                                               if tally.get(c)) + ")" if tally["open"] else "") + "; "
+             if tally else "")
+    other += f"Cloud NAT dropped {(facts.get('nat') or {}).get('dropped', '?')} in 24 h"
     unmapped = facts.get("unmappedStatus")
     if unmapped is not None:
         other += f"; unmapped status words {len(unmapped)} ({_n(sum(unmapped.values()))} records)"

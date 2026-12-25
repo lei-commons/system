@@ -98,18 +98,30 @@ jobs:
             | jq -c '.[] | {time: .timestamp[0:19], status: .httpRequest.status, latency: .httpRequest.latency, path: (.httpRequest.requestUrl | sub("^https?://[^/]+"; ""))}' || true
           gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="lei-commons-site" AND (severity>=ERROR OR textPayload:"Traceback" OR textPayload:"Error")' \
             --freshness=2d --order=desc --limit=20 --format='value(timestamp,textPayload)' | cut -c1-220 || true
-      - name: The daily check-in's final summaries, last 3 days (the emailed lines; services/checkin)
+      - name: The daily check-in's final summaries, the newest 4 days (the emailed lines; services/checkin)
         run: |
+          # Newest first from the logs, then printed oldest first (an ascending read with a limit cut off the newest days).
           gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="checkin" AND jsonPayload.event="checkin-report"' \
-            --freshness="3d" --order=asc --limit=20 --format=json \
-            | jq -r '.[] | .jsonPayload | "== \(.day) \(.verdict | ascii_upcase)\(if .complete then "" else " (sent before the day finished)" end)",
+            --freshness="5d" --order=desc --limit=4 --format=json \
+            | jq -r 'reverse | .[] | .jsonPayload | "== \(.day) \(.verdict | ascii_upcase)\(if .complete then "" else " (sent before the day finished)" end)",
                      "subject:   \(.subject)", "cycle:     \(.cycle)", "issues:    \(.issues)", "recovered: \(.recovered)",
                      "actions:   \(.actions)", "needs:     \(.needs)", "sources:   \(.sources)", "trials:    \(.trials)",
                      "github:    \(.github)", "other:     \(.other)", ""'
       - name: The full reports (details)
         run: |
           gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="checkin" AND jsonPayload.event="checkin-report"' \
-            --freshness="3d" --order=asc --limit=20 --format=json | jq -c '.[] | .jsonPayload | {day, details}'
+            --freshness="5d" --order=desc --limit=4 --format=json | jq -c 'reverse | .[] | .jsonPayload | {day, details}'
+      - name: The issue register (open issues by class, their keys, states and days; holds; what changed)
+        run: |
+          # Keys are a part and a kind of failure (e.g. source:au-asic:FetchError-503); the evidence stays in the cloud.
+          gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="checkin" AND jsonPayload.event="issue-register"' \
+            --freshness="5d" --order=desc --limit=1 --format=json \
+            | jq -r '.[] | .jsonPayload | "== \(.day): \(.counts | to_entries | map("\(.key) \(.value)") | join(", ")); held: \(.holds | join(", "))",
+                     (.issues[] | "\(.class)\t\(.state)\t\(.daysSeen) day(s) since \(.firstSeen)\(if .held then " (held since \(.held))" else "" end)\t\(.key)")' || true
+          echo "== Changes, last 3 days"
+          gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="checkin" AND jsonPayload.event=("issue-opened" OR "issue-closed" OR "issue-escalated" OR "source-held" OR "hold-lifted" OR "issues-need-owner" OR "issue-register-failed" OR "issue-evidence-failed")' \
+            --freshness="3d" --order=asc --limit=200 --format=json \
+            | jq -c '.[] | {time: .timestamp[0:19]} + (.jsonPayload | {event, key, class, source, days, why, count, stage, error} | with_entries(select(.value != null)))' || true
       - name: The check-in's other stages (recovery decisions, waiting, quiet)
         run: |
           gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="checkin" AND jsonPayload.event:* AND NOT jsonPayload.event="checkin-report"' \

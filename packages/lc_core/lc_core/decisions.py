@@ -141,6 +141,19 @@ def _event(actor: str, record: dict) -> Event | None:
     if kind == "denied":
         return Event(actor, "fetched", subject, "failed", record.get("reason") or "the gateway refused the request",
                      refs=_refs(record))
+    if kind in ("issue-opened", "issue-closed", "issue-escalated"):  # the issue register (lc_core.issues)
+        action = {"issue-opened": "opened", "issue-closed": "closed", "issue-escalated": "escalated"}[kind]
+        why = record.get("why") or (f"held {record.get('days')} days" if kind == "issue-escalated" else "")
+        reason = (f"{record.get('class')}: " if record.get("class") and kind == "issue-opened" else "") + str(why)
+        if kind == "issue-closed":
+            reason = f"{why} after {record.get('days', '?')} day(s)"
+        return Event(actor, action, f"issue {record.get('key', '')}", "done", reason.strip(), refs=_refs(record))
+    if kind in ("source-held", "hold-lifted"):  # an automatic hold on a source that is down (lc_core.issues)
+        action = "held" if kind == "source-held" else "lifted the hold on"
+        return Event(actor, action, str(record.get("source", "")), "done", str(record.get("why") or ""), refs=_refs(record))
+    if kind == "source-unavailable":
+        reason = str(record.get("why") or "the source is unavailable")
+        return Event(actor, "left alone", subject, "skipped", reason, refs=_refs(record))
     if kind == "recovery-started":  # services/checkin: one run of the cycle when the day's didn't finish
         what = "a recovery run" if record.get("recovery") else "a catch-up run"
         return Event(actor, "started", f"{what} of the daily cycle", "done", record.get("reason") or "", refs=_refs(record))
@@ -164,6 +177,18 @@ def refusal_status(exc: BaseException):
     return None
 
 
+def answer_status(exc: BaseException):
+    """The HTTP status the source answered with, if ``exc`` (or anything that caused it) carries one."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        status = getattr(exc, "status", None)
+        if type(exc).__name__ in ("FetchError", "IncompleteDownload") and isinstance(status, int):
+            return status
+        exc = exc.__cause__ or exc.__context__
+    return None
+
+
 def failure(exc: BaseException) -> dict:
     """The record a job logs when it stops with ``exc``: its type, the first line of its message, and whether
     the source refused us (an outside refusal) rather than something failing on our side."""
@@ -172,6 +197,12 @@ def failure(exc: BaseException) -> dict:
     status = refusal_status(exc)
     if status is not None:
         record.update(refused=True, status=status)
+    else:  # the source's own answer (a 503 while it is down), for the issue register's class (lc_core.issues)
+        status = answer_status(exc)
+        if status is not None:
+            record["status"] = status
+    if getattr(exc, "rule", None):  # the gateway's conduct rule (lc_core.fetch.Denied)
+        record["rule"] = exc.rule
     return record
 
 

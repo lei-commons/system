@@ -152,3 +152,52 @@ resource "google_monitoring_alert_policy" "checkin_report" {
     EOT
   }
 }
+
+# The issue register (lc_core.issues, config/issues.yaml, docs/issues.md; owner, 2026-12-25: errors tracked, fixed and
+# brought to the admin "for any manual intervention"). The final check-in keeps it in the control bucket: issues.json
+# beside state.json (the index) and issues/<key>/<day>.json (each open issue's evidence for the day). It may write
+# those and nothing else there. Jobs and the site read the bucket already (objectViewer).
+resource "google_storage_bucket_iam_member" "checkin_issue_register" {
+  bucket = google_storage_bucket.control.name
+  role   = "roles/storage.objectUser"
+  member = google_service_account.sa["checkin"].member
+
+  condition {
+    title       = "issue-register-only"
+    description = "issues.json and issues/"
+    expression  = "resource.name == \"projects/_/buckets/${google_storage_bucket.control.name}/objects/issues.json\" || resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.control.name}/objects/issues/\")"
+  }
+}
+
+# Issues that need the owner (class owner the day they open; ours once they last alert.ours_after_days), at most
+# one email a day: the final check-in logs one `issues-need-owner` entry listing them.
+resource "google_monitoring_alert_policy" "issues_need_owner" {
+  display_name          = "lei-commons issues need action"
+  combiner              = "OR"
+  notification_channels = [google_monitoring_notification_channel.owner.id]
+
+  conditions {
+    display_name = "The issue register has issues for the owner"
+    condition_matched_log {
+      filter           = "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"checkin\" AND jsonPayload.event=\"issues-need-owner\""
+      label_extractors = { subject = "EXTRACT(jsonPayload.subject)", items = "EXTRACT(jsonPayload.items)" }
+    }
+  }
+
+  alert_strategy {
+    notification_rate_limit {
+      period = "300s"
+    }
+    auto_close = "1800s"
+  }
+
+  documentation {
+    subject   = "$${log.extracted_label.subject}"
+    mime_type = "text/markdown"
+    content   = <<-EOT
+      **Needs action:** $${log.extracted_label.items}
+
+      The admin page's Issues tab lists every open issue, its class and its next step. Times are IST.
+    EOT
+  }
+}
