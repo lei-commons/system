@@ -25,11 +25,18 @@ otherwise. A path is taken relative to the directory the login lands in, never a
 The connection is pinned to the address the policy checked (as in upstream.py), so DNS rebinding can't send it
 anywhere private. The server's host key is checked against ``host_key_sha256`` when the config gives one; until
 then the gateway logs the key's fingerprint on each connection, to be pinned after the first run.
+
+Two timeouts, per host in ``sftp_hosts`` (defaults below): ``connect_timeout_s`` for the TCP connection, the SSH
+banner and handshake and the login, and ``operation_timeout_s`` for opening the SFTP subsystem and for each wait in a
+listing, a stat or a read. When a step fails, the ``upstream-error`` reason names it and the seconds it took, e.g.
+"list failed after 300 s: TimeoutError" (Florida, 2026-12-25: a bare "TimeoutError" said nothing of where). The steps
+are connect, ssh handshake, host key, login, sftp open, list, stat and read.
 """
 
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import json
 import posixpath
@@ -40,7 +47,8 @@ import time
 
 from .upstream import resolve_public
 
-CONNECT_TIMEOUT_S = 60.0
+CONNECT_TIMEOUT_S = 60.0     # default connect_timeout_s: TCP, SSH handshake, login
+OPERATION_TIMEOUT_S = 300.0  # default operation_timeout_s: opening SFTP, and each wait while listing or reading
 CREDENTIAL_TTL_S = 60.0   # a credential the owner replaces is used within a minute
 APPROVALS_TTL_S = 30.0
 LOGIN_ATTEMPTS = 3
@@ -74,19 +82,52 @@ def relative(path: str) -> str:
 
 
 class ReadOnly:
-    """The only SFTP operations the gateway uses. Nothing that writes is reachable through this object."""
+    """The only SFTP operations the gateway uses. Nothing that writes is reachable through this object. A failure
+    other than "no such file" or "permission denied" (which the gateway answers as 404 and 403) comes back as an
+    ``upstream-error`` naming the step (list, stat, read) and the seconds it took."""
 
-    def __init__(self, client):
-        self._client = client
+    def __init__(self, client, clock=time.monotonic):
+        self._client, self._clock = client, clock
+
+    def _step(self, step: str, call, *args):
+        started = self._clock()
+        try:
+            return call(*args)
+        except SftpError:
+            raise
+        except OSError as exc:
+            if exc.errno in (errno.ENOENT, errno.EACCES):
+                raise
+            raise _failed(step, self._clock() - started, exc) from exc
+        except Exception as exc:  # noqa: BLE001 - paramiko raises SSHException and EOFError too
+            raise _failed(step, self._clock() - started, exc) from exc
 
     def listdir(self, path: str) -> list:
-        return self._client.listdir_attr(path or ".")
+        return self._step("list", self._client.listdir_attr, path or ".")
 
     def stat(self, path: str):
-        return self._client.stat(path or ".")
+        return self._step("stat", self._client.stat, path or ".")
 
     def open_read(self, path: str):
-        return self._client.open(path, "rb")
+        return _Reading(self._step("read", self._client.open, path, "rb"), self._step)
+
+
+class _Reading:
+    """A file open for reading whose reads, like the open, name the step when they fail."""
+
+    def __init__(self, handle, step):
+        self._handle, self._run = handle, step
+
+    def prefetch(self, size, max_concurrent_requests=None):
+        prefetch = getattr(self._handle, "prefetch", None)
+        if prefetch:
+            self._run("read", prefetch, size, max_concurrent_requests)
+
+    def read(self, n: int) -> bytes:
+        return self._run("read", self._handle.read, n)
+
+    def close(self):
+        self._handle.close()
 
 
 class Session:
@@ -104,40 +145,99 @@ class Session:
 
 
 def paramiko_connect(host: str, ip: str, port: int, username: str, password: str, host_key_sha256: str | None,
-                     timeout: float = CONNECT_TIMEOUT_S) -> Session:
-    """Log in with the published shared username and password over a socket to the checked address."""
+                     timeout: float = CONNECT_TIMEOUT_S, operation_timeout: float = OPERATION_TIMEOUT_S,
+                     clock=time.monotonic) -> Session:
+    """Log in with the published shared username and password over a socket to the checked address. ``timeout``
+    bounds the connection, the SSH banner and handshake and the login; ``operation_timeout`` opening SFTP and each
+    wait in a later listing or read. A failure at any step is an ``upstream-error`` naming that step."""
     import paramiko  # only the gateway image needs it
 
-    sock = socket.create_connection((ip, port), timeout)
-    transport = paramiko.Transport(sock)
+    step, started, transport = "connect", clock(), None
+
+    def begin(name):
+        nonlocal step, started
+        step, started = name, clock()
+
     try:
+        sock = socket.create_connection((ip, port), timeout)
+        begin("ssh handshake")
+        transport = paramiko.Transport(sock)
+        transport.banner_timeout = transport.handshake_timeout = transport.auth_timeout = timeout
         transport.start_client(timeout=timeout)
+        begin("host key")
         seen = fingerprint(transport.get_remote_server_key().asbytes())
         if host_key_sha256 and seen != host_key_sha256.removeprefix("SHA256:"):
             raise SftpError(502, "sftp-host-key-mismatch", f"{host} presented host key SHA256:{seen}, not the pinned one")
+        begin("login")
         try:
             login(transport, username, password)
         except paramiko.AuthenticationException as exc:
+            if "timeout" in str(exc).lower():  # no answer in time is not a refusal: no owner alert for it
+                raise
             raise SftpError(502, "sftp-login-refused", f"{host} refused the published login") from exc
-        client = paramiko.SFTPClient.from_transport(transport)
-        client.get_channel().settimeout(timeout)
+        begin("sftp open")
+        client = within(transport, operation_timeout, lambda: open_sftp(transport, operation_timeout))
         return Session(transport, client, seen, getattr(transport, "remote_version", "") or "")
     except SftpError:
-        transport.close()
+        if transport is not None:
+            transport.close()
         raise
-    except (OSError, paramiko.SSHException) as exc:
-        banner = getattr(transport, "remote_version", "") or ""
+    except (OSError, EOFError, paramiko.SSHException) as exc:
+        banner = (getattr(transport, "remote_version", "") or "") if transport is not None else ""
+        if transport is not None:
+            transport.close()
+        raise _failed(step, clock() - started, exc, banner) from exc
+
+
+def open_sftp(transport, timeout: float):
+    """paramiko's SFTPClient.from_transport, with a timeout on opening the channel and on every read from it."""
+    import paramiko
+
+    channel = transport.open_session(timeout=timeout)
+    channel.settimeout(timeout)
+    channel.invoke_subsystem("sftp")
+    return paramiko.SFTPClient(channel)
+
+
+def within(transport, seconds: float, call):
+    """``call()``, closing the transport if it takes longer than ``seconds``: some of paramiko's waits (the reply to
+    the SFTP subsystem request) have no timeout of their own, and closing the transport ends them."""
+    expired = threading.Event()
+
+    def expire():
+        expired.set()
         transport.close()
-        raise SftpError(502, "upstream-error", describe(exc, banner)) from exc
+
+    timer = threading.Timer(seconds, expire)
+    timer.daemon = True
+    timer.start()
+    try:
+        out = call()
+    except Exception as exc:
+        if expired.is_set():
+            raise TimeoutError(f"no answer within {seconds:g} s") from exc
+        raise
+    finally:
+        timer.cancel()
+    if expired.is_set():
+        raise TimeoutError(f"no answer within {seconds:g} s")
+    return out
 
 
-def describe(exc: Exception, banner: str = "") -> str:
-    """Why a connection failed, for the events: the error's type and message (paramiko's say which step failed,
-    e.g. "Error reading SSH protocol banner" or "Incompatible ssh peer (no acceptable kex algorithm)"), and the
-    server's own banner if it sent one. Neither ever holds the login: it is never part of an error's text."""
+def describe(exc: Exception, banner: str = "", step: str = "", seconds: float | None = None) -> str:
+    """Why a connection failed, for the events: the step that failed and the seconds it took (when given), the
+    error's type and message (paramiko's often say more, e.g. "Error reading SSH protocol banner"; a timeout's is
+    often empty, so the step is what tells where), and the server's own banner if it sent one. None of these ever
+    holds the login: it is never part of an error's text."""
     text = " ".join(str(exc).split())[:200]
     out = f"{type(exc).__name__}: {text}" if text else type(exc).__name__
+    if step:
+        out = f"{step} failed" + (f" after {seconds:.0f} s" if seconds is not None else "") + f": {out}"
     return out + (f" (server: {' '.join(banner.split())[:80]})" if banner else "")
+
+
+def _failed(step: str, seconds: float, exc: Exception, banner: str = "") -> SftpError:
+    return SftpError(502, "upstream-error", describe(exc, banner, step, seconds))
 
 
 def login(transport, username: str, password: str) -> None:
@@ -215,9 +315,13 @@ class SftpUpstream:
     def __init__(self, connect=paramiko_connect, resolve=resolve_public):
         self._connect, self._resolve = connect, resolve
 
-    def session(self, host: str, port: int, login: dict) -> Session:
+    def session(self, host: str, port: int, login: dict, timeouts: dict | None = None) -> Session:
+        """``timeouts``: the host's ``connect_timeout_s`` and ``operation_timeout_s`` (policy.sftp_timeouts)."""
+        timeouts = timeouts or {}
         ip = self._resolve(host, port)  # raises BlockedAddress for a non-public address
-        return self._connect(host, ip, port, login["username"], login["password"], login.get("host_key_sha256"))
+        return self._connect(host, ip, port, login["username"], login["password"], login.get("host_key_sha256"),
+                             timeout=timeouts.get("connect_timeout_s", CONNECT_TIMEOUT_S),
+                             operation_timeout=timeouts.get("operation_timeout_s", OPERATION_TIMEOUT_S))
 
 
 def listing(fs: ReadOnly, path: str) -> bytes:
@@ -238,7 +342,7 @@ def file_size(fs: ReadOnly, path: str) -> int:
 
 
 def stream(fs: ReadOnly, path: str, size: int):
-    """Yield the file's bytes in chunks, with a bounded read-ahead."""
+    """Yield the file's bytes in chunks, with a bounded read-ahead. A failed read raises SftpError naming "read"."""
     handle = fs.open_read(path)
     try:
         prefetch = getattr(handle, "prefetch", None)

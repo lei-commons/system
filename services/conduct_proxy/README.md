@@ -45,6 +45,8 @@ The login is never in a repository. The owner enters it on the admin page (Data 
 
 - **No credential set:** the request is refused as `sftp-credential-missing`, and the job waits. The wait isn't counted as a failed trial day.
 - **Login refused:** the gateway tries three times in all, 10 and 30 s apart, re-reading the credential each time, while it holds the host's turn. It then logs `sftp-login-refused` with the source and host, which emails the owner (`infra/terraform/alerts.tf`), and the host gets the usual 120 s pause after an error.
+- **Any other failure:** the answer is `upstream-error`, and its reason names the step that failed and the seconds it took, for example `list failed after 300 s: TimeoutError` or `ssh handshake failed after 60 s: SSHException: Error reading SSH protocol banner (server: …)`. The steps are connect, ssh handshake, host key, login, sftp open, list, stat and read. The gateway's own log keeps the reason too (field `reason` on the `upstream-error` or `stream-failed` record), since a read that fails mid-file can only be cut. A login that times out is an `upstream-error` at the login step, not a refused login. Neither the reason nor the log ever holds the username or password. A bare exception type is not a diagnosis (Florida, 2026-12-25).
+- **Timeouts, per host in `sftp_hosts`:** `connect_timeout_s` (default 60, 5 to 300) bounds the TCP connection, the SSH banner and handshake and the login. `operation_timeout_s` (default 300, 30 to 1200) bounds opening the SFTP subsystem and each wait during a listing, a stat or a read. A slow but moving transfer is not cut. Both stay well under the gateway's request limit and the jobs' gateway client, which both allow an hour.
 
 A job asks like this:
 

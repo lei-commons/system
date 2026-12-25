@@ -4,6 +4,7 @@ owner-entered credential read from Secret Manager (faked here: every login value
 import errno
 import http.client
 import json
+import socket
 import stat
 import threading
 import time
@@ -68,6 +69,14 @@ def test_doubled_slashes_are_collapsed_before_the_prefix_check(policy):
     assert ev(policy, f"sftp://{HOST}//doc//quarterly/cor//cordata.zip").target == "/doc/quarterly/cor/cordata.zip"
 
 
+def test_timeouts_come_from_config_with_defaults(policy):
+    assert policy.sftp_timeouts(HOST) == {"connect_timeout_s": 60.0, "operation_timeout_s": 300.0}
+    p = Policy(_cfg(connect_timeout_s=None, operation_timeout_s=None))
+    assert p.sftp_timeouts("sftp.example.gov") == {"connect_timeout_s": 60.0, "operation_timeout_s": 300.0}
+    p = Policy(_cfg(connect_timeout_s=20, operation_timeout_s=600))
+    assert p.sftp_timeouts("sftp.example.gov") == {"connect_timeout_s": 20.0, "operation_timeout_s": 600.0}
+
+
 def test_config_names_the_credential_and_holds_no_value(policy):
     assert policy.sftp_entry(HOST) == {"source": "us-fl-dos", "credential": "us-fl-dos", "host_key_sha256": None}
     raw = CONFIG.read_text(encoding="utf-8").lower()
@@ -88,6 +97,8 @@ def _cfg(**entry):
     {"approved": None}, {"source": None},
     {"host": "10.0.0.1"}, {"port": 0}, {"port": "22"},
     {"paths": []}, {"paths": ["doc/"]}, {"paths": ["/doc"]}, {"paths": ["/doc/../"]},
+    {"connect_timeout_s": 0}, {"connect_timeout_s": "60"}, {"connect_timeout_s": True}, {"operation_timeout_s": 5000},
+    {"connect_timeout_s": 200, "operation_timeout_s": 100},
 ])
 def test_bad_sftp_config_refuses_to_load(entry):
     with pytest.raises(ConfigError):
@@ -122,13 +133,16 @@ def test_relative_paths_stay_under_the_login_directory():
 def test_upstream_connects_to_the_checked_address():
     seen = {}
 
-    def connect(host, ip, port, user, password, key):
-        seen.update(host=host, ip=ip, port=port, user=user, key=key)
+    def connect(host, ip, port, user, password, key, timeout, operation_timeout):
+        seen.update(host=host, ip=ip, port=port, user=user, key=key, timeouts=(timeout, operation_timeout))
         return "session"
 
     up = SftpUpstream(connect=connect, resolve=lambda host, port: "203.0.113.5")
-    assert up.session(HOST, 22, {"username": "u", "password": "p", "host_key_sha256": None}) == "session"
-    assert seen == {"host": HOST, "ip": "203.0.113.5", "port": 22, "user": "u", "key": None}
+    assert up.session(HOST, 22, {"username": "u", "password": "p", "host_key_sha256": None},
+                      {"connect_timeout_s": 20.0, "operation_timeout_s": 400.0}) == "session"
+    assert seen == {"host": HOST, "ip": "203.0.113.5", "port": 22, "user": "u", "key": None, "timeouts": (20.0, 400.0)}
+    up.session(HOST, 22, {"username": "u", "password": "p"})
+    assert seen["timeouts"] == (60.0, 300.0)  # the defaults
 
     def private(host, port):
         raise BlockedAddress(f"{host} resolves to non-public address 10.0.0.1")
@@ -219,8 +233,9 @@ class FakeSftp:
         self.error, self.logins, self.transports = error, [], []
         self.refuse = 0  # how many logins to refuse before accepting
 
-    def session(self, host, port, login):
+    def session(self, host, port, login, timeouts=None):
         self.logins.append((host, port, login["username"], login["password"]))
+        self.timeouts = timeouts
         if self.refuse:
             self.refuse -= 1
             raise SftpError(502, "sftp-login-refused", f"{host} refused the login")
@@ -416,6 +431,7 @@ def test_a_failed_connection_says_which_step_failed_and_the_servers_banner():
     assert describe(paramiko.SSHException("Incompatible ssh peer (no acceptable kex algorithm)"), "SSH-2.0-Server 1.0") \
         == "SSHException: Incompatible ssh peer (no acceptable kex algorithm) (server: SSH-2.0-Server 1.0)"
     assert describe(OSError()) == "OSError"
+    assert describe(TimeoutError(), step="list", seconds=300.4) == "list failed after 300 s: TimeoutError"
 
 
 class InteractiveOnly:
@@ -449,3 +465,239 @@ def test_a_server_offering_neither_password_nor_interactive_refuses_the_login():
             raise paramiko.BadAuthenticationType("Bad authentication type", ["publickey"])
     with pytest.raises(paramiko.AuthenticationException):
         login(KeysOnly(), "u", "p")
+
+
+# ---- a failure names its step and the seconds it took (Florida, 2026-12-25: a bare "TimeoutError") ----
+
+class StepKey:
+    def asbytes(self):
+        return b"key"
+
+
+class StepChannel:
+    def __init__(self, transport):
+        self.transport, self.timeout = transport, None
+
+    def settimeout(self, seconds):
+        self.timeout = seconds
+
+    def invoke_subsystem(self, name):
+        if self.transport.fail == "sftp open hangs":  # paramiko's wait for this reply has no timeout of its own
+            self.transport.closed_event.wait(5)
+            raise EOFError()
+
+
+class StepClient:
+    """SFTPClient stand-in: times out (paramiko raises socket.timeout() with no message) at the step it is told."""
+
+    def __init__(self, channel):
+        self.channel, self.fail = channel, channel.transport.fail
+
+    def _maybe(self, step):
+        if self.fail == step:
+            raise socket.timeout()
+
+    def listdir_attr(self, path):
+        self._maybe("list")
+        return [Attr("cordata.zip", 3)]
+
+    def stat(self, path):
+        self._maybe("stat")
+        return Attr(path, 3)
+
+    def open(self, path, mode):
+        test = self
+
+        class Handle:
+            def read(self, n):
+                test._maybe("read")
+                return b""
+
+            def close(self):
+                pass
+        return Handle()
+
+
+class StepTransport:
+    """paramiko.Transport stand-in that fails at one step."""
+    fail = None
+
+    def __init__(self, sock):
+        self.remote_version, self.closed_event, self.channel = "SSH-2.0-FakeServer", threading.Event(), None
+
+    def start_client(self, timeout=None):
+        self.start_timeout = timeout
+        if self.fail == "ssh handshake":
+            import paramiko
+            raise paramiko.SSHException("Error reading SSH protocol banner")
+
+    def get_remote_server_key(self):
+        if self.fail == "host key":
+            import paramiko
+            raise paramiko.SSHException("No existing session")
+        return StepKey()
+
+    def auth_password(self, username, password):
+        import paramiko
+        if self.fail == "login":
+            raise paramiko.AuthenticationException("Authentication timeout.")
+        if self.fail == "login refused":
+            raise paramiko.AuthenticationException("Authentication failed.")
+
+    def open_session(self, timeout=None):
+        if self.fail == "sftp open":
+            raise socket.timeout()
+        self.channel = StepChannel(self)
+        return self.channel
+
+    def close(self):
+        self.closed_event.set()
+
+
+@pytest.fixture
+def steps(monkeypatch):
+    """paramiko_connect against StepTransport, with a clock that moves 61 s at every reading."""
+    paramiko = pytest.importorskip("paramiko")
+    from conduct_proxy import sftp as sftp_module
+
+    made = []
+
+    def transport(sock):
+        t = StepTransport(sock)
+        made.append(t)
+        return t
+    monkeypatch.setattr(paramiko, "Transport", transport)
+    monkeypatch.setattr(paramiko, "SFTPClient", StepClient)
+    monkeypatch.setattr(sftp_module.socket, "create_connection", lambda address, timeout: object())
+    ticks = iter(range(0, 10_000, 61))
+
+    def connect(fail=None, operation_timeout=300.0, clock=lambda: next(ticks)):
+        StepTransport.fail = fail
+        try:
+            return sftp_module.paramiko_connect(HOST, "203.0.113.5", 22, FAKE_LOGIN["username"], FAKE_LOGIN["password"],
+                                                None, timeout=60.0, operation_timeout=operation_timeout, clock=clock)
+        finally:
+            StepTransport.fail = None
+    connect.made = made
+    yield connect
+
+
+def _no_login_in(text):
+    assert FAKE_LOGIN["username"] not in text and FAKE_LOGIN["password"] not in text
+
+
+@pytest.mark.parametrize("fail, step, detail", [
+    ("ssh handshake", "ssh handshake", "SSHException: Error reading SSH protocol banner (server: SSH-2.0-FakeServer)"),
+    ("host key", "host key", "SSHException: No existing session (server: SSH-2.0-FakeServer)"),
+    ("login", "login", "AuthenticationException: Authentication timeout. (server: SSH-2.0-FakeServer)"),
+    ("sftp open", "sftp open", "TimeoutError (server: SSH-2.0-FakeServer)"),
+])
+def test_a_connection_failure_names_its_step_and_seconds(steps, fail, step, detail):
+    with pytest.raises(SftpError) as caught:
+        steps(fail)
+    assert caught.value.rule == "upstream-error"  # a login that times out is not a refused login: no owner alert
+    assert caught.value.reason == f"{step} failed after 61 s: {detail}"
+    assert steps.made[-1].closed_event.is_set()
+    _no_login_in(caught.value.reason)
+
+
+def test_a_tcp_connect_timeout_names_the_connect_step(steps, monkeypatch):
+    from conduct_proxy import sftp as sftp_module
+
+    def slow(address, timeout):
+        raise socket.timeout("timed out")
+    monkeypatch.setattr(sftp_module.socket, "create_connection", slow)
+    with pytest.raises(SftpError) as caught:
+        steps()
+    assert caught.value.rule == "upstream-error"
+    assert caught.value.reason == "connect failed after 61 s: TimeoutError: timed out"
+
+
+def test_a_refused_login_is_still_reported_as_refused(steps):
+    with pytest.raises(SftpError) as caught:
+        steps("login refused")
+    assert caught.value.rule == "sftp-login-refused"
+    _no_login_in(caught.value.reason)
+
+
+def test_the_two_timeouts_go_where_they_belong(steps):
+    session = steps()
+    t = steps.made[-1]
+    assert t.start_timeout == t.banner_timeout == t.handshake_timeout == t.auth_timeout == 60.0
+    assert t.channel.timeout == 300.0  # every later wait on the SFTP channel: listing, stat, reads
+    session.close()
+
+
+def test_a_hanging_sftp_open_is_ended_at_the_operation_timeout(steps):
+    started = time.monotonic()
+    with pytest.raises(SftpError) as caught:
+        steps("sftp open hangs", operation_timeout=0.2, clock=time.monotonic)
+    assert time.monotonic() - started < 3
+    assert caught.value.reason.startswith("sftp open failed after 0 s: TimeoutError: no answer within 0.2 s")
+
+
+@pytest.mark.parametrize("step", ["list", "stat", "read"])
+def test_an_operation_timeout_names_its_step(step):
+    class Failing:
+        fail = step
+
+    fs = ReadOnly(StepClient(StepChannel(Failing())), clock=iter(range(0, 10_000, 300)).__next__)
+    with pytest.raises(SftpError) as caught:
+        if step == "list":
+            fs.listdir("doc")
+        elif step == "stat":
+            fs.stat("doc/x")
+        else:
+            list(stream(fs, "doc/x", 3))
+    assert caught.value.rule == "upstream-error"
+    assert caught.value.reason == f"{step} failed after 300 s: TimeoutError"
+
+
+def test_not_found_and_permission_denied_still_reach_the_gateway_as_such():
+    class Client:
+        def stat(self, path):
+            raise IOError(errno.ENOENT, "No such file")
+
+        def listdir_attr(self, path):
+            raise IOError(errno.EACCES, "Permission denied")
+
+    with pytest.raises(OSError) as missing:
+        ReadOnly(Client()).stat("x")
+    with pytest.raises(OSError) as denied:
+        ReadOnly(Client()).listdir("x")
+    assert missing.value.errno == errno.ENOENT and denied.value.errno == errno.EACCES
+
+
+def test_the_gateway_passes_the_hosts_timeouts(env):
+    port, fake, _ = env
+    call(port, DIR)
+    assert fake.timeouts == {"connect_timeout_s": 60.0, "operation_timeout_s": 300.0}
+
+
+def test_a_listing_timeout_comes_back_naming_the_step(env):
+    port, fake, logs = env
+
+    def slow(path):
+        raise socket.timeout()
+    fake.client.listdir_attr = slow
+    status, headers, body = call(port, DIR)
+    reason = json.loads(body)["reason"]
+    assert status == 502 and headers["X-LC-Denied"] == "upstream-error"
+    assert reason.startswith("list failed after ") and reason.endswith(" s: TimeoutError")
+    assert next(x for x in logs if x.get("rule") == "upstream-error")["reason"] == reason  # in the gateway's own log
+    _no_login_in(json.dumps(logs))
+
+
+def test_a_read_timeout_mid_file_is_logged_with_its_step(env):
+    port, fake, logs = env
+
+    class Stalls(FakeFile):
+        def read(self, n):
+            if len(self.data) < len(DATA):
+                raise socket.timeout()
+            return super().read(n)
+    fake.client.open = lambda path, mode: Stalls(DATA)
+    with pytest.raises(http.client.HTTPException):
+        call(port, DIR + "cordata.zip")
+    failed = next(x for x in logs if x.get("rule") == "stream-failed")
+    assert failed["reason"].startswith("read failed after ") and failed["reason"].endswith(" s: TimeoutError")
