@@ -171,14 +171,24 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def trial_gate(source: str, store, decisions=None, log=log) -> bool:
+def trial_gate(source: str, store, decisions=None, log=log, restart=None, now: str = None) -> bool:
     """Before a trial run: may it run? A source marked invalid stops here until the owner re-approves it
-    (lc_core.validity). The mark is written back on every run, so the trial lifecycle rule never takes it."""
+    (lc_core.validity). The mark is written back on every run, so the trial lifecycle rule never takes it.
+
+    First, a fix restarts the count: when the registry's ``trial_restart`` for the source (``restart``, read from
+    the registry when None; False for none) differs from the one stored, the failed days so far are dropped
+    (``trial-count-restarted``; owner, 2026-12-25)."""
     from lc_core.approvals import load_decisions
+    from lc_core.sources import trial_restart
     from lc_core.validity import VALIDITY, gate
+    from lc_core.validity import restart as restart_count
 
     decisions = load_decisions() if decisions is None else decisions
-    may, validity, event = gate(store.read_json(VALIDITY), decisions.get(source), source)
+    marker = trial_restart(source) if restart is None else (restart or None)
+    validity, event = restart_count(store.read_json(VALIDITY), marker, now=now or _now(), source=source)
+    if event:
+        log(event)
+    may, validity, event = gate(validity, decisions.get(source), source)
     if event:
         log(event)
     store.write_json(VALIDITY, validity)
@@ -187,8 +197,9 @@ def trial_gate(source: str, store, decisions=None, log=log) -> bool:
 
 def trial_note(source: str, store, *, failed: bool, failure: dict = None, now: str = None, threshold: int = None,
                log=log) -> None:
-    """After a trial run: count a failed day, or clear the count; mark the source invalid on the day the count
-    reaches the threshold. Never raises: this must not hide the run's own result."""
+    """After a trial run: record a failed day with its class (ours, outside, owner, unknown), or clear the count; mark
+    the source invalid on the day the counted days (all but ours) reach the threshold (lc_core.validity). Never
+    raises: this must not hide the run's own result."""
     from lc_core.sources import invalid_after_failed_days
     from lc_core.validity import VALIDITY, note
 
@@ -210,8 +221,10 @@ def trial_outcome(source: str, store, outcome: str, ended: dict, log=log, **kw) 
         trial_note(source, store, failed=False, log=log, **kw)
     elif outcome in FAILED_OUTCOMES and ended.get("rule") != "system-not-running":
         rule = ended.get("rule")
+        # The rule and status let lc_core.validity class the day (ours, outside, owner, unknown) by config/issues.yaml.
         trial_note(source, store, failed=True, log=log, **kw,
-                   failure={"error": f"{outcome} ({rule})" if rule else outcome,
+                   failure={"error": f"{outcome} ({rule})" if rule else outcome, "outcome": outcome,
+                            **{k: ended[k] for k in ("rule", "status", "refused") if ended.get(k) is not None},
                             "message": ended.get("reason") or f"the run ended {outcome}"})
 
 

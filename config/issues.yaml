@@ -19,7 +19,7 @@
 # component (source, trial, quality, web-claims, cycle, dedi, checkin, github, network), state, error (an
 # exception's type), status (HTTP status; "5xx" matches 500-599, null matches "no status"), rule (the gateway's conduct
 # rule), refused, outcome, waiting, auto. A list matches any of its values. `hold: true` holds the source's job (for
-# the images in holds.images). `action` is what the register shows as the next step ({status} is filled in).
+# the images in holds.images). `action` is what the register shows as the next step ({status}, {error}, {rule} filled in).
 version: 1
 
 rules:
@@ -53,6 +53,9 @@ rules:
     class: owner
     hold: true
     action: "the source refuses us (HTTP {status}): ask it, through the owner, to allow us, or supply its file by hand"
+  - when: {rule: [robots-disallowed, sftp-permission-denied]}
+    class: owner
+    action: "the source refuses us ({rule}): ask it, through the owner, to allow us, or supply its file by hand"
   - when: {status: [429]}
     class: outside
     hold: true
@@ -83,6 +86,23 @@ rules:
   - when: {component: checkin, state: recovery-not-started}
     class: owner
     action: "the day didn't finish and no recovery run started: the owner can run the cycle from the admin page"
+  # Faults named as ours (owner, 2026-12-25: "issues caused by our own code must not eat into a trial's days"). A
+  # trial's failed day of class ours doesn't count towards its invalid mark (lc_core.validity); one that only the
+  # catch-all below matches counts as unknown there. Our own gateway refusing our own request (a malformed URL, a
+  # host, path or method outside our configuration, a gateway that doesn't serve sftp:// yet):
+  - when: {rule: [bad-url, bad-path, bad-port, bad-body, ip-literal, url-credentials, credentials-not-allowed,
+                  method-not-allowed, https-required, denied-path, not-a-gateway-request, sftp-host-not-allowed,
+                  sftp-path-not-allowed, sftp-not-served, approvals-unreadable]}
+    class: ours
+    action: "our gateway refused our own request ({rule}): fix the request, the profile or the gateway's configuration"
+  # Our code stopping with an exception of its own: a parse error, a missing key, a schema mismatch (a profile's
+  # missing column is a ValueError), an assertion, a bad config of ours.
+  - when: {error: [KeyError, ValueError, AssertionError, TypeError, AttributeError, IndexError, LookupError, NameError,
+                   UnboundLocalError, ZeroDivisionError, JSONDecodeError, NotImplementedError, RecursionError,
+                   ImportError, ModuleNotFoundError, MemoryError, ConfigError, StatusConfigError, IssuesConfigError,
+                   LicenceError, FormatError]}
+    class: ours
+    action: "our code stopped with {error}: needs a code or profile fix"
   - when: {}
     class: ours
     action: "a fault on our side: needs a code or config fix"

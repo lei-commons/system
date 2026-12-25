@@ -61,8 +61,13 @@ function validityBox(s) {
   }
   const since = v.retrialSince ? `Re-approved on ${when(v.retrialSince)}. ` : "";
   if (v.state === "failing") {
-    return h("div", {}, h("p", { class: "held" }, `${since}Trial failing on ${v.failedDays.length} of ${v.threshold} days `
-      + `(${v.failedDays.join(", ")}): it is marked invalid on day ${v.threshold}. Last: ${v.reason || "?"}`), earlier);
+    // Only days that aren't our own faults count (owner, 2026-12-25); a fix's trial_restart drops the days so far.
+    const ours = v.notCounted || [];
+    const oursText = ours.length ? ` ${ours.length} more day(s) failed through our own faults and don't count (${ours.map((d) => d.day).join(", ")}).` : "";
+    const restarted = v.restart ? ` Count restarted ${when(v.restart.at)} (${v.restart.marker}: ${v.restart.why}).` : "";
+    return h("div", {}, h("p", { class: "held" }, `${since}Trial failing on ${v.failedDays.length} of ${v.threshold} counted days`
+      + (v.failedDays.length ? ` (${v.failedDays.join(", ")})` : "") + `: it is marked invalid on day ${v.threshold}.${oursText}${restarted} `
+      + `Last: ${v.reason || "?"}`), earlier);
   }
   return since || earlier ? h("div", {}, since ? h("p", { class: "muted" }, since + "No failures since.") : null, earlier) : null;
 }

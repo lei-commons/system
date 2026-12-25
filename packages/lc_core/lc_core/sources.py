@@ -18,6 +18,7 @@ See docs/source-trials.md.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import yaml
@@ -127,6 +128,34 @@ def unavailable(source_id: str, today, path=None):
     if today >= until:
         return None
     return {"until": until.isoformat(), "why": str(entry["why"]).strip()}
+
+
+RESTART_PR = re.compile(r"#[0-9]{1,6}")
+
+
+def trial_restart(source_id: str, path=None):
+    """The source's ``trial_restart: {date, pr, why}`` as {marker, why} (marker: "<date> <pr>", e.g. "2026-12-25 #230"),
+    or None. A pull request that fixes a fault of ours behind a trial's failures sets it, or bumps it, on the
+    source's registry entry; the trial's job then drops the failed days counted so far (lc_core.validity.restart;
+    owner, 2026-12-25: "issues caused by our own code must not eat into a trial's days"). ``date`` is the fix's date,
+    ``pr`` the pull request's number, ``why`` the fix in a few words."""
+    import datetime as _dt
+
+    data = yaml.safe_load(Path(_path(path)).read_text(encoding="utf-8"))
+    source = next((s for s in data.get("sources", []) if s.get("id") == source_id), None)
+    entry = (source or {}).get("trial_restart")
+    if not entry:
+        return None
+    entry = entry if isinstance(entry, dict) else {}
+    day, pr, why = entry.get("date"), str(entry.get("pr") or ""), str(entry.get("why") or "").strip()
+    day = day.isoformat() if isinstance(day, _dt.date) else str(day or "")
+    try:
+        _dt.date.fromisoformat(day)
+    except ValueError:
+        day = ""
+    if not day or not RESTART_PR.fullmatch(pr) or not why:
+        raise ValueError(f"source {source_id}: trial_restart needs date (YYYY-MM-DD), pr (#<number>) and why")
+    return {"marker": f"{day} {pr}", "why": why}
 
 
 DAILY_DIFFS = {"enabled": bool, "page": str, "section": str, "file_date_format": str, "max_per_run": int,

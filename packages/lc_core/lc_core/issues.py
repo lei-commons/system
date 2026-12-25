@@ -92,9 +92,16 @@ def classify(outcome: dict, config: dict) -> dict:
     """{class, hold, action} for one failing outcome: the first rule of config/issues.yaml that matches it."""
     rule = next(r for r in config["rules"] if _matches(outcome, r.get("when") or {}))
     action = str(rule["action"])
-    for name in ("status", "error"):
+    for name in ("status", "error", "rule"):
         action = action.replace("{" + name + "}", str(outcome.get(name) if outcome.get(name) is not None else "no answer"))
     return {"class": rule["class"], "hold": bool(rule.get("hold")), "action": action}
+
+
+def explicit_class(outcome: dict, config: dict):
+    """The class the first rule before the catch-all gives ``outcome``, or None when only the catch-all (the last
+    rule, ``when: {}``) matches. A trial's failed day reads an unnamed fault as unknown, which counts towards its
+    invalid mark, rather than as ours, which doesn't (lc_core.validity; owner, 2026-12-25)."""
+    return next((r["class"] for r in config["rules"][:-1] if _matches(outcome, r.get("when") or {})), None)
 
 
 def _tag(text) -> str:
