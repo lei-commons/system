@@ -1,5 +1,5 @@
 // The router: #/ search, #/entity/ID, #/graph/ID, #/dashboards, #/data/DATE, and in the admin area (/admin/)
-// #/system, #/sources/FILTER, #/log/DAY, #/approvals and #/security. The admin area is the same app at another
+// #/system, #/sources/FILTER, #/trials, #/issues, #/log/DAY, #/approvals and #/security. The admin area is the same app at another
 // path: the load balancer sends /admin/ and /api/v1/admin/ to a backend where IAP asks for a recent 2-step
 // sign-in. Its tabs show only to an admin.
 import { api, h, errorBox, loadSourceNames, ADMIN } from "./lib.js";
@@ -15,6 +15,7 @@ const ADMIN_VIEWS = {
   system: () => import("./views/system.js"),
   sources: () => import("./views/sources.js"),
   trials: () => import("./views/trials.js"),
+  issues: () => import("./views/issues.js"),
   log: () => import("./views/log.js"),
   security: () => import("./views/security.js"),
   approvals: () => import("./views/approvals.js"),

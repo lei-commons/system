@@ -50,6 +50,9 @@ class System:
     def collect(self, meta):
         return {"control": {"state": "running"}, "snapshot": meta}
 
+    def issues(self):
+        return {"open": [], "closed": [], "counts": {"open": 0}, "holds": {}}
+
 
 class Actions:
     def __init__(self):
@@ -100,7 +103,7 @@ def split():
 
 
 def test_admin_paths_take_only_the_admin_backends_token(split):
-    for path in ("/admin/", "/api/v1/admin/system", "/api/v1/admin/sources"):
+    for path in ("/admin/", "/api/v1/admin/system", "/api/v1/admin/sources", "/api/v1/admin/issues"):
         assert split(path, "site")[0] == 403, path  # through the ordinary backend: refused
         assert split(path, "admin")[0] == 200, path
     assert split("/api/v1/admin/act", "site", "POST", {"action": "pause"}, SAME_ORIGIN)[0] == 403
@@ -135,7 +138,7 @@ def test_the_site_says_whether_the_viewer_is_an_admin(split):
 def test_the_admin_tabs_are_marked_and_hidden_from_everyone_else():
     static = Path(__file__).resolve().parents[1] / "lc_site" / "static"
     html, css, app = ((static / n).read_text() for n in ("index.html", "app.css", "app.js"))
-    for route in ("sources", "trials", "system", "log", "approvals", "security"):
+    for route in ("sources", "trials", "issues", "system", "log", "approvals", "security"):
         assert f'data-route="{route}" data-area="admin"' in html, route
     assert 'body:not(.is-admin) #nav a[data-area="admin"] { display: none; }' in css
     admin_views = app[app.index("const ADMIN_VIEWS"):app.index("};", app.index("const ADMIN_VIEWS"))]
