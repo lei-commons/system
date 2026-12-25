@@ -1,8 +1,8 @@
 # The web-asserted facts pilot (job web-claims; owner approval 2026-11-23; lei-commons/docs
 # 04-designs/web-asserted-facts.md). Measure-only: it reads archived pages from Common Crawl, finds match
-# evidence and has two models from different vendors extract and check claims, and keeps only a small report
-# and the claims under trials/web-claims/ in the data bucket. Nothing reaches the snapshot, the database, the
-# site or the releases. Read by services/web_claims (checked: a bad value stops the run before it fetches).
+# evidence, (only with models.enabled) has two models from different vendors extract and check claims, and keeps
+# only a small report and the claims under trials/web-claims/ in the data bucket. Nothing reaches the snapshot, the
+# database, the site or the releases. Read by services/web_claims (checked: a bad value stops the run before it fetches).
 #
 # enabled: the daily cycle runs the job last, after the trials (scripts/render_cycle.py). Set false to end the
 #   pilot: the next deploy runs the job once with LC_CLEANUP=1 (deletes trials/web-claims/, every version) and
@@ -10,6 +10,12 @@
 
 version: 1
 enabled: true
+
+models:
+  # The maker and the checker (config/models.yaml tasks.web_claims). Off (owner, 2026-12-25): the model stays off
+  # until the rule-based results are measured (lei-commons/docs 04-designs/web-claims-rules-first.md). Off, the job
+  # creates no maker or checker and makes no model call; website claims come from the match-evidence rules alone.
+  enabled: false
 
 candidates:
   # Records with a published website (system#138): their pages are looked up in Common Crawl by address.
@@ -58,11 +64,17 @@ pages:
   max_model_chars: 6000
 
 run:
-  # A run stops taking new records after this many minutes and saves its progress; the next day's run goes on.
-  # Under the job's cycle timeout (config/cycle.yaml timeouts_minutes.web-claims).
-  minutes: 330
-  # Records in flight at once. The gateway still sends one request at a time per host, at most one a second.
-  workers: 4
+  # A run stops after this many minutes and saves its progress; the next day's run goes on. The deadline also
+  # bounds every request and retry wait, so a record unfinished at the deadline stays pending. Well under the job's
+  # cycle timeout (config/cycle.yaml timeouts_minutes.web-claims, 360): 330 left too little room, and runs were
+  # killed at the timeout before they saved (lei-commons/status#6).
+  minutes: 120
+  # Records in flight at once. The gateway sends one request at a time per host, at most one a second, so more
+  # workers only wait on each other for the same host (and are answered rate-limited by its pacing).
+  workers: 1
+  # How long one request may wait on the gateway's connection for each read, in seconds (the client's default is
+  # an hour).
+  request_timeout_seconds: 120
   # Model calls stop for the run (and for the pilot) once the estimated spend reaches these, in USD. Under
   # config/models.yaml limits.max_daily_model_usd.
   max_model_usd_per_run: 25

@@ -36,8 +36,8 @@ timeouts_minutes:
   # (2026-11-20); 2026-11-26's, at 50.5M after four sources' first production runs, passed 100 min.
   # 2026-12-08's full reload at 70.1M records took 171 min; SIRENE adds 13M (about 3.5 h): 360 min from 2026-12-08.
   load-db: 360
-  # The web-asserted facts pilot: its job's own limit (the cycle starts it and doesn't wait). It stops taking
-  # records after run.minutes (config/web_claims.yaml, 330) and saves its progress.
+  # The web-asserted facts pilot: its job's own limit (the cycle starts it and doesn't wait). It stops after
+  # run.minutes (config/web_claims.yaml, 120; the deadline bounds every request too) and saves its progress.
   web-claims: 360
   # The daily check-in (services/checkin) reads logs and a few files: minutes.
   checkin: 15

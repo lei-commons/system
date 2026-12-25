@@ -26,11 +26,23 @@ CHUNK = 1024 * 1024
 
 
 class Denied(Exception):
-    """The gateway refused the request. ``rule`` says which conduct rule applied."""
+    """The gateway refused the request. ``rule`` says which conduct rule applied. ``trace``: for a failed SFTP step,
+    the step, its seconds, the timeout and the last step that completed (conduct_proxy.sftp.Trace), else empty."""
 
-    def __init__(self, status: int, rule: str, reason: str):
+    def __init__(self, status: int, rule: str, reason: str, trace: dict | None = None):
         super().__init__(f"{status} {rule}: {reason}")
-        self.status, self.rule, self.reason = status, rule, reason
+        self.status, self.rule, self.reason, self.trace = status, rule, reason, trace or {}
+
+
+TRACE_FIELDS = {"step": str, "lastStep": str, "seconds": (int, float), "timeout": (int, float)}
+
+
+def _trace(value) -> dict:
+    """The gateway's step trace, kept small: only the known fields, short strings and numbers."""
+    if not isinstance(value, dict):
+        return {}
+    return {k: (value[k][:60] if isinstance(value[k], str) else value[k]) for k, kind in TRACE_FIELDS.items()
+            if isinstance(value.get(k), kind) and not isinstance(value.get(k), bool)}
 
 
 class FetchError(Exception):
@@ -105,13 +117,14 @@ class Gateway:
             retry_after = _seconds(resp.getheader("Retry-After"))
             if denied:
                 try:
-                    reason = json.loads(resp.read(4096) or b"{}").get("reason", "")
-                except ValueError:
-                    reason = ""
+                    answer = json.loads(resp.read(4096) or b"{}")
+                    reason, trace = answer.get("reason", ""), _trace(answer.get("trace"))
+                except (ValueError, AttributeError):
+                    reason, trace = "", {}
                 conn.close()
                 if denied == "rate-limited":
                     raise _Busy(Denied(resp.status, denied, reason), retry_after)
-                raise Denied(resp.status, denied, reason)
+                raise Denied(resp.status, denied, reason, trace)
             location = resp.getheader("Location")
             if 300 <= resp.status < 400 and location:
                 conn.close()

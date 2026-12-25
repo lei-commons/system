@@ -34,8 +34,8 @@ from lc_core.control import SystemHalted, require_running
 
 from .limits import ROBOTS_MAX_BYTES, HostPacer, RateLimiter, RobotsCache
 from .policy import BROWSER, CRAWLER, SFTP, ConfigError, Decision, Policy
-from .sftp import (LOGIN_ATTEMPTS, LOGIN_WAITS_S, Approvals, SecretCredentials, SftpError, SftpUpstream, file_size, listing,
-                   relative, stream)
+from .sftp import (LOGIN_ATTEMPTS, LOGIN_WAITS_S, Approvals, SecretCredentials, SftpError, SftpUpstream, Trace,
+                   describe, file_size, listing, relative, stream)
 from .upstream import BlockedAddress, Upstream
 
 COMPONENT = "conduct-proxy"
@@ -160,15 +160,23 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # structured records only; the default line includes the query
         pass
 
-    def _record(self, d, status, rule):
-        self.gateway.log({
+    def _record(self, d, status, rule, reason=None):
+        """``reason``: given for an SFTP failure only (the step and its seconds), which the caller may never see."""
+        record = {
             "ts": time.time(), "actor": (self.headers.get("X-LC-Actor") or "unknown")[:80],
             "method": self.command, "host": d.host if d else "", "path": d.log_path if d else "",
             "profile": d.profile if d else "", "allowed": rule == "allowed", "rule": rule, "status": status,
-        })
+        }
+        if reason:
+            record["reason"] = reason
+        self.gateway.log(record)
 
-    def _refuse(self, status, rule, reason, d=None, retry_after=None):
-        body = json.dumps({"denied": True, "rule": rule, "reason": reason}).encode()
+    def _refuse(self, status, rule, reason, d=None, retry_after=None, log_reason=False, trace=None):
+        """``trace``: for a failed SFTP step, its name, seconds, timeout and the last step that completed."""
+        answer = {"denied": True, "rule": rule, "reason": reason}
+        if trace:
+            answer["trace"] = trace
+        body = json.dumps(answer).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -179,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
-        self._record(d, status, rule)
+        self._record(d, status, rule, reason if log_reason else None)
 
     def _read_body(self):
         try:
@@ -283,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
             gw.finished(d, resp.status, resp.getheader("retry-after"))
 
-    def _sftp_login(self, d: Decision):
+    def _sftp_login(self, d: Decision, trace: Trace):
         """A session for an allowed sftp:// request, with the owner-entered credential: (session, None), or (None,
         (status, rule, reason)) to refuse with. A refused login is tried LOGIN_ATTEMPTS times in all, spaced, re-reading
         the credential each time (the owner may just have corrected it); then ``sftp-login-refused`` is logged for the
@@ -307,7 +315,8 @@ class Handler(BaseHTTPRequestHandler):
                               f"no credential is set for {source}: the owner sets it on the admin page (Data sources)")
             try:
                 return gw.sftp.session(d.host, d.port, {"username": login.get("username", ""), "password": login.get("password", ""),
-                                                        "host_key_sha256": entry["host_key_sha256"]}), None
+                                                        "host_key_sha256": entry["host_key_sha256"]},
+                                       gw.policy.sftp_settings(d.host), trace), None
             except SftpError as exc:
                 if exc.rule != "sftp-login-refused":
                     raise
@@ -326,10 +335,13 @@ class Handler(BaseHTTPRequestHandler):
         Holds the host's turn until finished, like any paced request; the login is the owner's, from Secret Manager,
         never the caller's."""
         gw, session, status, sent = self.gateway, None, 0, False
+        # Every step of the session, as sftp-step events (sftp.Trace): never the login, never file contents.
+        trace = Trace(gw.log, d.host, every_mb=gw.policy.sftp_settings(d.host)["trace_every_mb"],
+                      actor=(self.headers.get("X-LC-Actor") or "unknown")[:80])
         try:
             path = relative(d.target)
             try:
-                session, refused = self._sftp_login(d)
+                session, refused = self._sftp_login(d, trace)
             except BlockedAddress as exc:
                 status = 403
                 return self._refuse(403, "non-public-address", str(exc), d)
@@ -373,18 +385,18 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(b"0\r\n\r\n")
             status = 200
             self._record(d, 200, "allowed")
-        except SftpError as exc:
+        except SftpError as exc:  # its reason names the step that failed and the seconds it took
             status = exc.status
             if sent:
                 self.close_connection = True
-                self._record(d, 200, "stream-failed")
+                self._record(d, 200, "stream-failed", exc.reason)
             else:
-                self._refuse(exc.status, exc.rule, exc.reason, d)
+                self._refuse(exc.status, exc.rule, exc.reason, d, log_reason=exc.rule == "upstream-error", trace=exc.trace)
         except Exception as exc:  # noqa: BLE001 - paramiko raises IOError, EOFError and SSHException alike
             if sent:  # headers are already sent, so all we can do is cut it
                 status = 200
                 self.close_connection = True
-                self._record(d, 200, "stream-failed")
+                self._record(d, 200, "stream-failed", describe(exc))
             elif isinstance(exc, OSError) and exc.errno == errno.ENOENT:
                 status = 404
                 self._refuse(404, "sftp-not-found", "no such file or directory on the SFTP server", d)
@@ -392,7 +404,9 @@ class Handler(BaseHTTPRequestHandler):
                 status = 403
                 self._refuse(403, "sftp-permission-denied", "the SFTP server doesn't allow reading this path", d)
             else:
-                self._refuse(502, "upstream-error", type(exc).__name__, d)
+                last = trace.last or "none"
+                self._refuse(502, "upstream-error", f"{describe(exc)} (last completed step: {last})", d, log_reason=True,
+                             trace={"lastStep": last})
         finally:
             if session is not None:
                 session.close()

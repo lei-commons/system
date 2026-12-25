@@ -11,6 +11,7 @@ import pytest
 from lc_core.control import SystemHalted
 from lc_core.fetch import FetchError
 from web_claims import candidates as cand
+from web_claims.deadline import Deadline, DeadlineGateway
 from web_claims.job import CANDIDATES, CLAIMS, PROGRESS, REPORT, run
 from web_claims.models import ModelError
 from web_claims.settings import load
@@ -279,3 +280,43 @@ def test_disabled_does_nothing(tmp_path):
     gw, store = archive(), MemStore()
     assert run(store, snapshot(tmp_path), gw, settings(enabled=False), log=lambda r: None) == "disabled"
     assert gw.asked == [] and store.files == {}
+
+
+def test_models_off_claims_websites_by_the_rules_alone(tmp_path):
+    # models.enabled false: the job passes no maker or checker (job.main); the rules still find the websites.
+    outcome, store, events = go(tmp_path)
+    assert outcome == "done"
+    claims = [json.loads(line) for line in gzip.decompress(store.files[CLAIMS]).decode().splitlines()]
+    assert {c["kind"] for c in claims} == {"website"}
+    assert all(c["extractedBy"] == "rules" and c["checkedBy"] is None for c in claims)
+    assert {c["directoryId"] for c in claims} == {"FI-0", "GB-0", "SG-1"}
+    started = next(e for e in events if e["event"] == "web-claims-started")
+    run_event = next(e for e in events if e["event"] == "web-claims-run")
+    assert started["models"] is False and run_event["modelCalls"] == 0
+
+
+def test_the_deadline_stops_records_in_flight_and_the_run_saves(tmp_path):
+    # Every request takes 100 s; a 5-minute run reaches its deadline mid-record. The record in flight stops at its
+    # next request instead of running on past the job's timeout; it stays pending and the run saves its progress.
+    now = [0.0]
+
+    class Slow(FakeArchive):
+        def open(self, target, method="GET", headers=None):
+            now[0] += 100
+            return super().open(target, method, headers)
+
+    clock = lambda: now[0]
+    slow = Slow(archive().sites)
+    gw = DeadlineGateway(slow, Deadline(clock=clock))
+    store, events = MemStore(), []
+    out = run(store, snapshot(tmp_path), gw, settings(run_minutes=5, workers=1), log=events.append, clock=clock,
+              today="2026-11-25")
+    assert out == "progress"
+    run_event = next(e for e in events if e["event"] == "web-claims-run")
+    assert run_event["stoppedBy"] == "time" and run_event["pastDeadline"] >= 1 and run_event["remaining"] > 0
+    assert run_event["fetchErrors"] == 0  # stopping at the deadline is not an error
+    assert set(store.files) == {CANDIDATES, PROGRESS, CLAIMS, REPORT}
+    # no request was sent after the deadline (the first request, for the crawl list, comes before the run starts)
+    assert now[0] <= 100 + 5 * 60
+    # the next run goes on and finishes
+    assert run(store, snapshot(tmp_path), archive(), settings(), log=events.append, today="2026-11-26") == "done"

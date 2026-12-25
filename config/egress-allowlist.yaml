@@ -176,6 +176,12 @@ sftp_hosts:
     paths: ["/doc/quarterly/cor/"]
     host_key_sha256: null
     approved: "owner 2026-12-24"
+    # Seconds (optional; these are the defaults). connect: the TCP connection, the SSH handshake and the login.
+    # operation: opening SFTP, and each wait while listing or reading (2026-12-25: a bare "TimeoutError" there).
+    connect_timeout_s: 60
+    operation_timeout_s: 300
+    # While a file is read, a trace event (sftp-step) every so many MiB, with the bytes so far and the throughput.
+    trace_every_mb: 64
 
 # How long the gateway waits for a slow official site to answer, in seconds (default 30, at most 600), for hosts
 # listed above only. Peru's SUNAT starts its large daily ZIP slowly (its trial timed out on three days, 2026-11-28

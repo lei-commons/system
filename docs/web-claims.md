@@ -29,7 +29,10 @@ tab shows the report.
 4. **Hard match evidence, no model:** the record's LEI on a page, its register number (with or without
    separators or leading zeros, and Finland's business ID as its `FI` VAT number), or its exact legal name plus
    its country. With no evidence, there is no claim.
-5. **Maker and checker** (records with evidence only). Claude (`claude-haiku`) reads the page lines into a strict
+5. **Maker and checker** (records with evidence only, and only while `models.enabled` is true; **off** since
+   2026-12-25: the owner keeps the model off until the rule-based results are measured, and the rules-first
+   revision is in `lei-commons/docs` `04-designs/web-claims-rules-first.md`. Off, the job creates no maker or
+   checker, makes no model call, and website claims come from the evidence rules alone). Claude (`claude-haiku`) reads the page lines into a strict
    schema: the operator's name, numbers and LEI, and its parent company if the page states one. Gemini
    (`gemini-flash`), the other vendor, says whether the same lines support each claim. A parent is kept only if
    the checker agrees, and only if it is an entity: it needs a legal-form word, a register number or an LEI, and
@@ -61,11 +64,17 @@ Owner, 2026-11-23: "make sure NO people data is processed or stored."
 ## Running
 
 - **Daily cycle:** the cycle starts the job as its last step and doesn't wait for it (`skip_polling`).
-  - A run works for at most `run.minutes` (330), then saves its progress. The next day's run picks up from there.
-  - The job's own limit is `timeouts_minutes.web-claims` in `config/cycle.yaml`.
-- **Pace:** four records are in flight at a time. The gateway still asks each Common Crawl host one request at a
-  time, at most one a second.
-- **Spend:** model spend is capped per run (USD 25) and for the whole pilot (USD 150). These are estimates from
+  - A run works for at most `run.minutes` (120), then saves its progress. The next day's run picks up from there.
+  - The deadline bounds every request and every retry wait, not only new records (`web_claims/deadline.py`): once
+    it has passed no request is sent, and a retry wait that would end past it isn't waited. A record unfinished
+    at the deadline stays pending (counted as `pastDeadline`, not as an error). Each read on the gateway's
+    connection waits at most `run.request_timeout_seconds`.
+  - The job's own limit is `timeouts_minutes.web-claims` in `config/cycle.yaml` (360). Until 2026-12-25 the run
+    took 330 of those minutes and only stopped starting records at its deadline; rate-limited records in flight ran
+    on, and runs were killed at the timeout before they saved.
+- **Pace:** one record is in flight at a time (`run.workers`). The gateway asks each Common Crawl host one request
+  at a time, at most one a second, so more workers only wait on each other and are answered `rate-limited`.
+- **Spend** (with models on): model spend is capped per run (USD 25) and for the whole pilot (USD 150). These are estimates from
   `prices_usd_per_mtok`; the budget guard and the owner's monthly budget remain the hard limits.
 - **Stops:** after 5 model errors in a row the run stops, and so it does on 25 fetch errors or 5 refusals in a
   row. The records it hadn't finished stay pending. Such a stop is reported in the run's events. It is not a

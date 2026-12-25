@@ -418,3 +418,40 @@ def test_the_trials_api_is_admin_only():
     from lc_site.server import ADMIN_API
 
     assert ADMIN_API == "/api/v1/admin/"  # every /api/v1/admin/ path, trials included, needs the admin sign-in
+
+
+def test_the_issues_page_lists_open_issues_the_owners_first_then_the_recently_closed():
+    register = {"day": "2026-12-25", "updated": "2026-12-25T09:00:00Z", "holds": {"au-asic": {"since": "2026-12-24", "why": "down"}},
+                "issues": {
+                    "source:au-asic:FetchError-503": {"key": "source:au-asic:FetchError-503", "class": "outside",
+                                                      "state": "auto-handling", "firstSeen": "2026-12-24", "daysSeen": 2},
+                    "trial:us-fl-dos:waiting-for-credential": {"key": "trial:us-fl-dos:waiting-for-credential", "class": "owner",
+                                                               "state": "waiting-on-owner", "firstSeen": "2026-12-25", "daysSeen": 1},
+                    "web-claims:pilot:model-errors": {"key": "web-claims:pilot:model-errors", "class": "ours", "state": "open",
+                                                      "firstSeen": "2026-12-20", "daysSeen": 6},
+                    "trial:pl-krs:Denied-upstream-error": {"key": "trial:pl-krs:Denied-upstream-error", "class": "outside",
+                                                           "state": "closed", "closed": "2026-12-25", "daysSeen": 1}}}
+
+    class IssuesReader(Reader):
+        def bucket_json(self, bucket, name):
+            if (bucket, name) == ("control", "issues.json"):
+                return register
+            return super().bucket_json(bucket, name)
+
+    page = SystemView(IssuesReader(), sources=[]).issues()
+    assert [i["class"] for i in page["open"]] == ["owner", "ours", "outside"]
+    assert page["counts"] == {"open": 3, "owner": 1, "ours": 1, "outside": 1}
+    assert [i["key"] for i in page["closed"]] == ["trial:pl-krs:Denied-upstream-error"]
+    assert page["holds"] == register["holds"] and page["day"] == "2026-12-25" and page["error"] is None
+
+
+def test_the_issues_page_before_the_register_exists_or_when_it_cant_be_read():
+    page = SystemView(Reader(), sources=[]).issues()
+    assert page["open"] == [] and page["counts"] == {"open": 0} and page["day"] is None
+
+    class Broken(Reader):
+        def bucket_json(self, bucket, name):
+            if name == "issues.json":
+                raise PermissionError("no")
+            return super().bucket_json(bucket, name)
+    assert SystemView(Broken(), sources=[]).issues()["error"] == "PermissionError"

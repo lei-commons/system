@@ -59,10 +59,10 @@ def test_main_reads_the_project_control_bucket(monkeypatch, capsys):
         return subprocess.CompletedProcess(cmd, 0, stdout=state("running"), stderr="")
 
     monkeypatch.setattr(css.subprocess, "run", fake_run)
-    monkeypatch.setenv("GCP_PROJECT_ID", "lei-commons-prod")
+    monkeypatch.setenv("GCP_PROJECT_ID", "example-project")
     monkeypatch.delenv("STATE_CHECK_ENFORCED", raising=False)
     assert css.main(["deploy:site"]) == 0
-    assert seen == [["gcloud", "storage", "cat", "gs://lei-commons-prod-control/state.json"]]
+    assert seen == [["gcloud", "storage", "cat", "gs://example-project-control/state.json"]]
 
 
 def test_main_unreadable_then_enforced(monkeypatch):
