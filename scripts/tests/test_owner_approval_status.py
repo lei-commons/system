@@ -80,7 +80,7 @@ def test_only_the_apps_approval_of_this_commit_counts():
     files = [{"filename": "config/sources.yaml"}]
     by_app = {"context": "owner-approval", "state": "success", "creator": {"login": "lei-commons-guardian[bot]"}}
     assert run(FakeGitHub(files, statuses=[by_app])) == "approved"
-    by_someone = {**by_app, "creator": {"login": "pramodkvarma"}}  # a token holder can't approve for the owner
+    by_someone = {**by_app, "creator": {"login": "someone-else"}}  # a token holder can't approve for the owner
     assert run(FakeGitHub(files, statuses=[by_someone])) == "pending"
 
 

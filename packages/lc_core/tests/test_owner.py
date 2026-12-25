@@ -168,7 +168,7 @@ def test_the_shared_step_record_refuses_replays_across_services():
 def test_a_code_record_that_cant_be_written_fails_closed_with_a_clear_message():
     class Broken:
         def claim(self, step):
-            raise PermissionError("403 POST .../b/lei-commons-prod-control/o: Forbidden")
+            raise PermissionError("403 POST .../b/example-project-control/o: Forbidden")
 
     backend = Backend()
     out = perform(backend=backend, verifier=Verifier(Broken(), clock=Clock()), secret=SECRET, sources=SOURCES, registry=REGISTRY,

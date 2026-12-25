@@ -39,4 +39,4 @@ def test_keys_are_base32_and_the_uri_names_the_account():
 
     key = sf.new_key()
     assert len(base64.b32decode(key)) == 20
-    assert sf.otpauth_uri(key, "o+x@nfh.global").startswith("otpauth://totp/lei-commons:o%2Bx%40nfh.global?secret=")
+    assert sf.otpauth_uri(key, "o+x@example.org").startswith("otpauth://totp/lei-commons:o%2Bx%40example.org?secret=")

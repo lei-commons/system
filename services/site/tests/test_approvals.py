@@ -157,14 +157,14 @@ def test_the_app_signs_in_with_a_jwt_and_reuses_its_token():
         return Response(b'{"ok": true}')
 
     clock = Clock()
-    app = GitHubApp(5655569, 179552998, lambda: pem, clock=clock, opener=opener)
+    app = GitHubApp(1234567, 12345678, lambda: pem, clock=clock, opener=opener)
     assert app.call("GET", "/installation/repositories") == {"ok": True}
     assert app.call("GET", "/installation/repositories") == {"ok": True}
     token_calls = [s for s in seen if s[1].endswith("/access_tokens")]
-    assert len(token_calls) == 1 and token_calls[0][1] == "https://api.github.com/app/installations/179552998/access_tokens"
+    assert len(token_calls) == 1 and token_calls[0][1] == "https://api.github.com/app/installations/12345678/access_tokens"
     # The signature holds against the App's public key (the test clock is in the future, hence the skew).
     claims = jwt.decode(token_calls[0][2].split(" ", 1)[1], certs=public, clock_skew_in_seconds=10**10)
-    assert claims["iss"] == "5655569" and claims["exp"] - claims["iat"] <= 600
+    assert claims["iss"] == "1234567" and claims["exp"] - claims["iat"] <= 600
     assert [s[2] for s in seen if not s[1].endswith("/access_tokens")] == ["Bearer ghs_x", "Bearer ghs_x"]
 
 

@@ -1,6 +1,6 @@
 """Build a full snapshot from the data bucket, locally (the daily cycle uses lc_publish.job):
 
-    python -m lc_publish --bucket lei-commons-prod-data --out out --date 2026-11-07
+    python -m lc_publish --bucket example-project-data --out out --date 2026-11-07
 """
 
 from __future__ import annotations
