@@ -4,8 +4,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from lc_core.fetch import FetchError
+from lc_core.fetch import FetchError, Gateway, _Busy
 from web_claims import commoncrawl, evidence, names, text
+from web_claims.deadline import Deadline, DeadlineGateway, PastDeadline
 from web_claims.settings import SettingsError, load, parse
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -22,6 +23,23 @@ def test_the_committed_settings_load():
     assert set(s.without_website_groups) == {"US", "SG", "EU", "UK"} and s.with_website_countries == ("FI",)
     assert s.maker.vendor != s.checker.vendor
     assert s.max_model_usd_per_run <= 40  # under models.yaml limits.max_daily_model_usd
+    # The model stays off until the rule-based results are measured (owner, 2026-12-25), and a run ends well
+    # inside the job's own timeout (config/cycle.yaml timeouts_minutes.web-claims), one worker at a time.
+    assert s.models_enabled is False and s.workers == 1
+    timeout = yaml.safe_load((ROOT / "config" / "cycle.yaml").read_text())["timeouts_minutes"]["web-claims"]
+    assert s.run_minutes <= timeout / 2 and s.request_timeout_seconds <= 300
+
+
+def test_the_model_switch_must_be_said():
+    cfg, models = configs()
+    del cfg["models"]
+    with pytest.raises(SettingsError):
+        parse(cfg, models)
+    cfg["models"] = {"enabled": "no"}
+    with pytest.raises(SettingsError):
+        parse(cfg, models)
+    cfg["models"] = {"enabled": True}
+    assert parse(cfg, models).models_enabled is True
 
 
 def test_maker_and_checker_must_come_from_different_vendors():
@@ -183,3 +201,54 @@ def test_newest_crawls_first():
 def test_an_internationalised_host_is_asked_in_its_ascii_form():
     assert names.ascii_host("www.äänekoski.fi") == "xn--nekoski-4waa.fi"
     assert names.ascii_host("WWW.Example.FI") == "example.fi" and names.ascii_host("") == ""
+
+
+class Clock:
+    def __init__(self, now=0.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+def test_a_retry_wait_past_the_deadline_is_not_waited():
+    clock, waited = Clock(), []
+    deadline = Deadline(clock=clock, sleep=waited.append)
+    deadline.sleep(10)  # no deadline yet: waits
+    deadline.set(30)
+    deadline.sleep(20)  # ends before the deadline: waits
+    with pytest.raises(PastDeadline):
+        deadline.sleep(30)
+    assert waited == [10, 20]
+    # The gateway's own retries use it: a busy answer whose wait would end past the deadline stops the request.
+    gw = Gateway("http://gateway.example", "job:test", token=lambda audience: "t", sleep=deadline.sleep)
+    calls = []
+
+    def busy(target, method, headers):
+        calls.append(target)
+        raise _Busy(FetchError("busy", 429), 60)
+
+    gw._open = busy
+    with pytest.raises(PastDeadline):
+        gw.open("https://index.commoncrawl.org/x")
+    assert len(calls) == 1 and waited == [10, 20]
+
+
+def test_no_request_is_sent_once_the_deadline_has_passed():
+    clock, asked = Clock(), []
+
+    class Inner:
+        def open(self, target, method="GET", headers=None):
+            asked.append(target)
+            return "conn", "resp"
+
+    deadline = Deadline(clock=clock)
+    gw = DeadlineGateway(Inner(), deadline)
+    assert gw.open("https://a") == ("conn", "resp")  # no deadline set: no limit
+    deadline.set(100)
+    clock.now = 99
+    gw.open("https://b")
+    clock.now = 100
+    with pytest.raises(PastDeadline):
+        gw.open("https://c")
+    assert asked == ["https://a", "https://b"]
