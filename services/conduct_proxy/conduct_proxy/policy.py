@@ -148,18 +148,19 @@ def _browser(cfg: dict, min_interval: float):
 
 SOURCE_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 
-# An SFTP host's optional timeouts, in seconds: (default, lowest, highest). connect_timeout_s bounds the TCP
+# An SFTP host's optional settings: (default, lowest, highest). connect_timeout_s (seconds) bounds the TCP
 # connection, the SSH handshake and the login; operation_timeout_s opening SFTP and each wait in a listing or read.
 # Both stay well under the gateway's request limit (3600 s) and the jobs' gateway client (lc_core.fetch, 3600 s).
-SFTP_TIMEOUTS = {"connect_timeout_s": (60, 5, 300), "operation_timeout_s": (300, 30, 1200)}
+# trace_every_mb: while a file is read, a trace event every so many MiB (sftp.Trace).
+SFTP_SETTINGS = {"connect_timeout_s": (60, 5, 300), "operation_timeout_s": (300, 30, 1200), "trace_every_mb": (64, 1, 1024)}
 
 
 def _sftp_hosts(raw) -> dict:
     """``sftp_hosts``: host -> its limits. Each entry names the source, the owner's approval, the port, the path
     prefixes (directories) that may be read and the credential to log in with: a name (the source's credential in
     Secret Manager, entered by the owner on the admin page), never a value. A username or password in config is
-    refused: credentials never live in a repository (owner decision 2026-12-24). ``connect_timeout_s`` and
-    ``operation_timeout_s`` are optional (SFTP_TIMEOUTS)."""
+    refused: credentials never live in a repository (owner decision 2026-12-24). ``connect_timeout_s``,
+    ``operation_timeout_s`` and ``trace_every_mb`` are optional (SFTP_SETTINGS)."""
     hosts = {}
     for entry in raw or []:
         if not isinstance(entry, dict):
@@ -188,16 +189,16 @@ def _sftp_hosts(raw) -> dict:
             raise ConfigError(f"sftp host {host}: host_key_sha256 must be a fingerprint or empty")
         if host in hosts:
             raise ConfigError(f"sftp host {host} is listed twice")
-        timeouts = {}
-        for name, (default, low, high) in SFTP_TIMEOUTS.items():
+        settings = {}
+        for name, (default, low, high) in SFTP_SETTINGS.items():
             value = entry.get(name, default)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
-                raise ConfigError(f"sftp host {host}: {name} must be {low} to {high} seconds")
-            timeouts[name] = float(value)
-        if timeouts["connect_timeout_s"] > timeouts["operation_timeout_s"]:
+                raise ConfigError(f"sftp host {host}: {name} must be a number from {low} to {high}")
+            settings[name] = float(value)
+        if settings["connect_timeout_s"] > settings["operation_timeout_s"]:
             raise ConfigError(f"sftp host {host}: connect_timeout_s can't be longer than operation_timeout_s")
         hosts[host] = {"source": str(entry["source"]), "port": port, "paths": tuple(paths),
-                       "credential": entry["credential"], "host_key_sha256": key or None, "timeouts": timeouts}
+                       "credential": entry["credential"], "host_key_sha256": key or None, "settings": settings}
     return hosts
 
 
@@ -293,9 +294,9 @@ class Policy:
         entry = self.sftp[host]
         return {"source": entry["source"], "credential": entry["credential"], "host_key_sha256": entry["host_key_sha256"]}
 
-    def sftp_timeouts(self, host: str) -> dict:
-        """An SFTP host's connect_timeout_s and operation_timeout_s (SFTP_TIMEOUTS gives the defaults)."""
-        return dict(self.sftp[host]["timeouts"])
+    def sftp_settings(self, host: str) -> dict:
+        """An SFTP host's connect_timeout_s, operation_timeout_s and trace_every_mb (SFTP_SETTINGS: the defaults)."""
+        return dict(self.sftp[host]["settings"])
 
     def _evaluate_sftp(self, method: str, parts) -> Decision:
         host = (parts.hostname or "").lower().rstrip(".")

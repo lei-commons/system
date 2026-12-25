@@ -74,6 +74,12 @@ def _sha256(path: str) -> str:
     return "sha256:" + h.hexdigest()
 
 
+def denied_event(exc: Denied) -> dict:
+    """The ``denied`` event: the gateway's rule and reason, and for a failed SFTP step its trace (the step, its
+    seconds, the timeout and the last step that completed), so the status report shows where it stopped."""
+    return {"event": "denied", "rule": exc.rule, "reason": exc.reason, **(getattr(exc, "trace", None) or {})}
+
+
 def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: str, allowlist: AllowList, log,
                kind: str = "entity", seen: bool = False, prepare=None, fetch=None, attempts: int = DOWNLOAD_ATTEMPTS,
                check_as: str = None, sleep=time.sleep, backoff: float = 30.0, guard_settings=None,
@@ -120,7 +126,7 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
     try:
         key, url, filename = find(gateway, manifest)
     except Denied as exc:
-        log({"event": "denied", "rule": exc.rule, "reason": exc.reason})
+        log(denied_event(exc))
         return "denied"
     if key in manifest["processed"]:
         log({"event": "already-done", "publish": key})
@@ -153,7 +159,7 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
                 break
             except Denied as exc:
                 partitions.close()
-                log({"event": "denied", "rule": exc.rule, "reason": exc.reason})
+                log(denied_event(exc))
                 return "denied"
             except RETRYABLE as exc:
                 partitions.close()

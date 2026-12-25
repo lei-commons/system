@@ -197,6 +197,22 @@ def test_a_run_refused_for_a_missing_credential_waits_and_never_counts_as_a_fail
     assert not (store.files.get("validity.json") or {}).get("failedDays")
 
 
+def test_a_failed_sftp_step_reaches_the_denied_event_with_its_trace():
+    from lc_ingest.runner import denied_event
+
+    trace = {"step": "list", "seconds": 300.2, "timeout": 300.0, "lastStep": "sftp open"}
+    reason = "list failed after 300 s (timeout 300 s; last completed step: sftp open): TimeoutError"
+
+    class SlowListing:
+        def get_json(self, target):
+            raise Denied(502, "upstream-error", reason, trace)
+
+    with pytest.raises(Denied) as exc:
+        fl_locate(SlowListing())
+    assert denied_event(exc.value) == {"event": "denied", "rule": "upstream-error", "reason": reason, **trace}
+    assert denied_event(Denied(403, "not-allowed", "no")) == {"event": "denied", "rule": "not-allowed", "reason": "no"}
+
+
 def test_a_gateway_from_before_sftp_makes_the_run_wait_too():
     from ingest_bulk.job import settle
 
