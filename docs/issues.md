@@ -66,7 +66,7 @@ A key is a part and a kind of failure, never a message: `source:au-asic:FetchErr
 
 Records, page text, personal data or secrets. Messages are scrubbed (services/checkin/checkin/evidence.py): a URL
 keeps its scheme, host and path, not its query; quoted values, email addresses and long digit runs are replaced;
-tracebacks keep their frames, not source lines or locals. The public logs (status.yml) get only counts, classes,
+tracebacks keep their frames, not source lines or locals. The status report (status.yml, in the private `lei-commons/status`) gets only counts, classes,
 states, keys and the configured next steps (`issue-register`, `issue-opened`, `issue-closed`, `source-held`,
 `hold-lifted`, `issue-escalated`, `issues-need-owner`); openings, closings and holds are in the decision log.
 

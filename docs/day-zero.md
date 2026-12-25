@@ -44,7 +44,7 @@ If the project sits in an organization with a domain-restricted-sharing policy, 
 
 Project IDs are global, so pick a unique one such as `my-directory-01`. The script shows the Terraform plan and asks before applying. It is safe to re-run.
 
-At the end it prints the GitHub org variables. If you are logged in to `gh` in Cloud Shell (`gh auth login`), it can set them for you; otherwise add them at *Org settings → Secrets and variables → Actions → Variables*.
+At the end it prints the GitHub org secrets (the instance's values: project, region, Workload Identity provider, identities, the owner's login) and the one org variable (`STATE_CHECK_ENFORCED`). They are secrets because the code repository's workflow logs are public and GitHub hides secrets there. If you are logged in to `gh` in Cloud Shell (`gh auth login`), it can set them for you; otherwise add them at *Org settings → Secrets and variables → Actions*.
 
 ## Deploy the gateway
 
@@ -63,7 +63,7 @@ Pass the same `--currency`, `--budget` and `--no-budget-pubsub` options as on th
 | Thing | Purpose |
 | --- | --- |
 | Service accounts `lc-*` | One per role. None can change IAM, create keys, touch billing or delete the project. |
-| Workload Identity pool `github` | Lets only `lei-commons/system@main` (deploy) and `lei-commons/releases@main` (publish) act on GCP. No keys exist. |
+| Workload Identity pool `github` | Lets only named repositories' main branches act on GCP, each as its own identity (`infra/terraform/wif.tf`): `lei-commons/system@main` deploys, `lei-commons/releases@main` publishes, `lei-commons/status@main` reads for the status report and runs the egress check. No keys exist. |
 | Buckets `<project>-data`, `-snapshots`, `-decision-log`, `-frames`, `-control` | All private. `-control/state.json` holds the system state; agents can read it, only you and the console write it. |
 | Firestore, BigQuery dataset `lei_commons`, Artifact Registry `lei-commons` | Work queue, dashboards, container images. |
 | Secrets `source-gb-coh-api-key`, `source-in-mca-credentials` | Empty. You fill them from the console's Sources page when you have accounts; until then those sources run in web-discovery mode. |

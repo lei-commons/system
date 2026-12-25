@@ -3,6 +3,7 @@
 import io
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -103,6 +104,16 @@ def test_approving_sets_the_apps_status_on_that_commit(page):
                                       "target_url": "https://site.test/admin/#/approvals"})]
     assert events[-1]["decision"] == "approved" and events[-1]["subject"] == "pull request lei-commons/system#5@aaa1111"
     assert approvals.pending()["pullRequests"][0]["approved"] is True  # the cache was cleared
+
+
+def test_without_an_admin_address_the_status_carries_no_link(page):
+    approvals, gh, events, post, code = page
+    approvals.admin_url = ""
+    assert post({"repo": "lei-commons/system", "number": 5, "sha": "aaa1111", "reason": "ok", "code": code()}).status == 200
+    assert "target_url" not in gh.posted[-1][1]
+    # The site passes none: statuses on the public repository's pull requests would show its domain.
+    server = (Path(__file__).resolve().parents[1] / "lc_site" / "server.py").read_text()
+    assert 'admin_url="")' in server and "LC_SITE_DOMAIN" not in server.split("def _approvals", 1)[1].split("\ndef ", 1)[0]
 
 
 def test_a_new_push_or_a_closed_pr_is_refused(page):

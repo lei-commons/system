@@ -190,10 +190,11 @@ class Approvals:
             return Outcome(403, "That code didn't work, or it was already used. Enter the code your app shows now.")
         description = (f"Approved by the owner with a fresh code ({len(sensitive)} sensitive files)"
                        if sensitive else "Approved by the owner with a fresh code")
+        status = {"state": "success", "context": self.rules.context, "description": description[:140]}
+        if self.admin_url:  # none in production: a public pull request's status would show the site's domain
+            status["target_url"] = self.admin_url
         try:
-            self.github.call("POST", f"/repos/{repo}/statuses/{sha}", {
-                "state": "success", "context": self.rules.context, "description": description[:140],
-                "target_url": self.admin_url})
+            self.github.call("POST", f"/repos/{repo}/statuses/{sha}", status)
         except Exception as exc:
             self._event(email, subject, "failed", f"{reason} (GitHub refused the status: {type(exc).__name__})")
             return Outcome(502, f"GitHub didn't take the approval ({type(exc).__name__}). Nothing was approved.")

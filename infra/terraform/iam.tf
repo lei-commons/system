@@ -21,10 +21,13 @@ locals {
     supplier = "Copies the owner's cleaned hand-downloaded files into the data bucket's intake/ folder, from data-downloads@main only"
     # The daily check-in (owner, 2026-11-28): reads the day's runs and logs, emails the summary, may start one run of the cycle.
     checkin = "The daily check-in: reads the cycle, its logs and the reports; may start one recovery run of the cycle"
+    # The status report and the scheduled network check moved to the private status repository (docs repository,
+    # 04-designs/instance-separation.md, step 1). Reads only; its one action is running the egress-check job.
+    status = "Reads the cycle, jobs, logs, schedules and services for the status report; runs the egress check; from status@main only"
   }
 
   # Runtime identities read the control state before every step.
-  runtime_sas = [for k in keys(local.service_accounts) : k if !contains(["deployer", "reader", "supplier"], k)]
+  runtime_sas = [for k in keys(local.service_accounts) : k if !contains(["deployer", "reader", "supplier", "status"], k)]
 
   common_roles = ["roles/logging.logWriter", "roles/monitoring.metricWriter"]
 
@@ -51,6 +54,9 @@ locals {
     supplier = []
     # Reads executions, job runs and logs; workflows.invoker only to start a recovery run of the cycle (services/checkin).
     checkin = ["roles/logging.viewer", "roles/run.viewer", "roles/workflows.viewer", "roles/workflows.invoker"]
+    # The status report (lei-commons/status, status.yml): executions, job runs, services, logs and schedules, read
+    # only. Running the egress check is granted on that one job (gateway.tf); bucket settings on two buckets (below).
+    status = ["roles/logging.viewer", "roles/run.viewer", "roles/workflows.viewer", "roles/cloudscheduler.viewer"]
   }
 
   # bucket => { role => [sa keys] }
@@ -59,10 +65,14 @@ locals {
       "roles/storage.objectUser"    = ["ingest", "crawler", "resolver", "publisher"]
       "roles/storage.objectCreator" = ["maker", "checker"]
       "roles/storage.objectViewer"  = ["maker", "checker", "site", "checkin"]
+      # The status report prints the bucket's lifecycle rules (bucket metadata; it lists, never reads, objects).
+      "roles/storage.legacyBucketReader" = ["status"]
     }
     snapshots = {
       "roles/storage.objectUser"   = ["publisher"]
       "roles/storage.objectViewer" = ["site", "loader", "crawler", "checkin"] # crawler: the web-claims pilot's candidates; checkin: the manifest's stats
+      # The status report prints the bucket's lifecycle rules (bucket metadata; it lists, never reads, objects).
+      "roles/storage.legacyBucketReader" = ["status"]
     }
     decision_log = {
       # The deployer records each merge and deploy (.github/workflows/changes.yml): create-only, like every writer.

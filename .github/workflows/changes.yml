@@ -19,6 +19,11 @@ permissions:
   contents: read
   id-token: write
 
+env:
+  # gcloud prints errors only; never prompts (docs repository, 04-designs/instance-separation.md, step 2).
+  CLOUDSDK_CORE_VERBOSITY: error
+  CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
+
 jobs:
   record:
     runs-on: ubuntu-latest
@@ -27,14 +32,18 @@ jobs:
         with:
           fetch-depth: 50 # a deploy's commit may be a few behind main; a merge needs its parent for the file count
           persist-credentials: false
+      - name: Hide the instance's derived values (this repository's logs are public)
+        env:
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+        run: bash scripts/mask_instance_values.sh
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Record the change
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           EVENT: ${{ github.event_name }}
           DEPLOY: ${{ github.event.workflow_run.name }}
           RUN_OUTCOME: ${{ github.event.workflow_run.conclusion }}

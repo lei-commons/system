@@ -18,30 +18,37 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGION: ${{ vars.GCP_REGION }}
-  PROJECT: ${{ vars.GCP_PROJECT_ID }}
-  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/lei-commons/ingest-br
+  REGION: ${{ secrets.GCP_REGION }}
+  PROJECT: ${{ secrets.GCP_PROJECT_ID }}
+  IMAGE: ${{ secrets.GCP_REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/lei-commons/ingest-br
+  # gcloud prints errors only; never prompts (docs repository, 04-designs/instance-separation.md, step 2).
+  CLOUDSDK_CORE_VERBOSITY: error
+  CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Hide the instance's derived values (this repository's logs are public)
+        env:
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+        run: bash scripts/mask_instance_values.sh
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Deploy only while the system is running (the owner's control state)
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           STATE_CHECK_ENFORCED: ${{ vars.STATE_CHECK_ENFORCED }}
         run: python3 scripts/check_system_state.py deploy:ingest-br
       - name: Build and push
         run: |
-          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
-          docker build -f services/ingest_br/Dockerfile -t "$IMAGE:$GITHUB_SHA" .
-          docker push "$IMAGE:$GITHUB_SHA"
+          scripts/quietly.sh gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          scripts/quietly.sh docker build -f services/ingest_br/Dockerfile -t "$IMAGE:$GITHUB_SHA" .
+          scripts/quietly.sh docker push "$IMAGE:$GITHUB_SHA"
       - name: Is the job new?
         id: new
         run: |
@@ -49,7 +56,8 @@ jobs:
       - name: Deploy the job
         run: |
           GATEWAY="$(gcloud run services describe conduct-gateway --region "$REGION" --format='value(status.url)')"
-          gcloud run jobs deploy ingest-br --region "$REGION" --image "$IMAGE:$GITHUB_SHA" \
+          echo "::add-mask::$GATEWAY"
+          scripts/quietly.sh gcloud run jobs deploy ingest-br --region "$REGION" --image "$IMAGE:$GITHUB_SHA" \
             --service-account "lc-ingest@$PROJECT.iam.gserviceaccount.com" \
             --network lc-jobs --subnet "lc-jobs-$REGION" --vpc-egress all-traffic \
             --set-env-vars "LC_GATEWAY_URL=$GATEWAY,LC_DATA_BUCKET=$PROJECT-data,LC_CONTROL_STATE_URI=gs://$PROJECT-control/state.json" \
@@ -59,12 +67,12 @@ jobs:
       - name: Schedule, unless the daily cycle runs it
         run: |
           if gcloud scheduler jobs describe daily-cycle --location "$REGION" >/dev/null 2>&1; then
-            gcloud scheduler jobs delete ingest-br-daily --location "$REGION" --quiet 2>/dev/null || true
+            scripts/quietly.sh gcloud scheduler jobs delete ingest-br-daily --location "$REGION" --quiet 2>/dev/null || true
             echo "::notice::the daily cycle runs this job"
           else
             VERB=create
             gcloud scheduler jobs describe ingest-br-daily --location "$REGION" >/dev/null 2>&1 && VERB=update
-            gcloud scheduler jobs "$VERB" http ingest-br-daily --location "$REGION" \
+            scripts/quietly.sh gcloud scheduler jobs "$VERB" http ingest-br-daily --location "$REGION" \
               --schedule "0 4 * * *" --time-zone UTC --http-method POST \
               --uri "https://run.googleapis.com/v2/projects/$PROJECT/locations/$REGION/jobs/ingest-br:run" \
               --oauth-service-account-email "lc-workflow@$PROJECT.iam.gserviceaccount.com"
@@ -72,4 +80,4 @@ jobs:
       # Only a job this deploy created runs now (its first run); the daily cycle runs the others, one at a time.
       - name: Run once now (a new job only)
         if: steps.new.outputs.new == 'true'
-        run: gcloud run jobs execute ingest-br --region "$REGION" --async
+        run: scripts/quietly.sh gcloud run jobs execute ingest-br --region "$REGION" --async

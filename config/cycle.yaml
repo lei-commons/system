@@ -74,11 +74,12 @@ checkin:
     latest_start_utc: "16:00"
   # The scheduled GitHub workflows the day waits for (each reports its outcome to the logs at its end, after its
   # own retries): the release of the day, the overnight verify of it, the ledger syncs after the cycle, and the
-  # network check (reported, not waited for). Each is "<owner>/<repo> <workflow name>".
+  # network check (reported, not waited for; it runs from the private status repository). Each is
+  # "<owner>/<repo> <workflow name>".
   github:
     - lei-commons/releases snapshot
     - lei-commons/releases verify
-    - lei-commons/system egress-check
+    - lei-commons/status egress-check
     - lei-commons/ledger-gleif sync
     - lei-commons/ledger-gb sync
     - lei-commons/ledger-br sync

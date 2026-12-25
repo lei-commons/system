@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -97,7 +98,20 @@ def test_every_deploy_workflow_checks_the_state_after_signing_in():
 
 
 def test_no_workflow_runs_cloud_jobs_by_hand():
+    # The status report, the one workflow started by hand, lives in the private status repository now.
     for f in (ROOT / ".github" / "workflows").glob("*.yml"):
-        text = f.read_text()
-        if "workflow_dispatch" in text:
-            assert f.name == "status.yml", f"{f.name} can be started by hand"
+        assert "workflow_dispatch" not in f.read_text(), f"{f.name} can be started by hand"
+
+
+def test_the_status_report_and_the_network_check_are_not_in_this_public_repository():
+    # Their logs show the instance (docs repository, 04-designs/instance-separation.md, step 1): they run from
+    # lei-commons/status, as the status identity that Terraform maps to that repository's main branch only.
+    names = {f.name for f in (ROOT / ".github" / "workflows").glob("*")}
+    assert not names & {"status.yml", "egress-check.yml"}
+    wif = (ROOT / "infra" / "terraform" / "wif.tf").read_text()
+    assert '"status@refs/heads/main" = "status"' in wif
+    iam = (ROOT / "infra" / "terraform" / "iam.tf").read_text()
+    roles = next(x for x in iam.splitlines() if x.strip().startswith("status = ["))
+    assert all(r.endswith(('.viewer"', 'Viewer"')) for r in re.findall(r'"roles/[^"]+"', roles)), roles
+    cycle = (ROOT / "config" / "cycle.yaml").read_text()
+    assert "lei-commons/status egress-check" in cycle and "lei-commons/system egress-check" not in cycle

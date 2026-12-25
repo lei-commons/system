@@ -236,7 +236,7 @@ serves a snapshot from before `statusCategory` with every record `unknown`.
 1. Merge (system, then the release workflow in `releases`). The deploys run build-snapshot and
    load-db once: build-snapshot writes the first v2 day, a full snapshot with no base. Load-db
    reloads once in full (load version 5).
-2. Check by counts: `status.yml` (kind, why, records, parts, uploaded), then
+2. Check by counts: `status.yml` in `lei-commons/status` (kind, why, records, parts, uploaded), then
    `python -m lc_publish.rebuild --bucket <project>-snapshots --date <day>`.
 3. The next cycle publishes changes only and loads them incrementally: check `mode: incremental`
    and the counts.

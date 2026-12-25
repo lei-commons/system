@@ -381,7 +381,7 @@ def track_issues(cloud, facts: dict, judged: dict, sources: list, settings: dict
     for event in events:
         record(event)
     tally = issues.counts(register)
-    # Counts, classes, states and keys (a part and an error type): safe for the public logs that status.yml prints.
+    # Counts, classes, states and keys (a part and an error type): safe for any log (status.yml prints them).
     record({"event": "issue-register", "day": facts["day"], "counts": tally, "holds": sorted(register.get("holds", {})),
             "issues": [{k: i.get(k) for k in ("key", "class", "state", "daysSeen", "firstSeen", "held")}
                        for i in issues.open_issues(register)]})

@@ -17,39 +17,47 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/lei-commons/conduct-gateway
+  REGION: ${{ secrets.GCP_REGION }}
+  IMAGE: ${{ secrets.GCP_REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/lei-commons/conduct-gateway
+  # gcloud prints errors only; never prompts (docs repository, 04-designs/instance-separation.md, step 2).
+  CLOUDSDK_CORE_VERBOSITY: error
+  CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Hide the instance's derived values (this repository's logs are public)
+        env:
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+        run: bash scripts/mask_instance_values.sh
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Deploy only while the system is running (the owner's control state)
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           STATE_CHECK_ENFORCED: ${{ vars.STATE_CHECK_ENFORCED }}
         run: python3 scripts/check_system_state.py deploy:gateway
       - name: Build and push
         run: |
-          gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" --quiet
-          docker build -f services/conduct_proxy/Dockerfile -t "$IMAGE:$GITHUB_SHA" .
-          docker push "$IMAGE:$GITHUB_SHA"
+          scripts/quietly.sh gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          scripts/quietly.sh docker build -f services/conduct_proxy/Dockerfile -t "$IMAGE:$GITHUB_SHA" .
+          scripts/quietly.sh docker push "$IMAGE:$GITHUB_SHA"
       - name: Roll out
         run: |
-          gcloud run services update conduct-gateway --region "${{ vars.GCP_REGION }}" --image "$IMAGE:$GITHUB_SHA"
-          gcloud run jobs update egress-check --region "${{ vars.GCP_REGION }}" --image "$IMAGE:$GITHUB_SHA"
+          scripts/quietly.sh gcloud run services update conduct-gateway --region "$REGION" --image "$IMAGE:$GITHUB_SHA"
+          scripts/quietly.sh gcloud run jobs update egress-check --region "$REGION" --image "$IMAGE:$GITHUB_SHA"
       # The first check right after a rollout has failed several times (2026-11-22, 2026-11-23 04:30 UTC)
       # while later checks and the next cycles passed: the new revision needs a moment. Up to 3 tries, 90 s apart;
       # each failed try prints the check's own lines (check name, ok, detail), so the log says which check failed.
       - name: Prove the network again
         run: |
           for attempt in 1 2 3; do
-            if gcloud run jobs execute egress-check --region "${{ vars.GCP_REGION }}" --wait; then
+            if scripts/quietly.sh gcloud run jobs execute egress-check --region "$REGION" --wait; then
               echo "egress-check passed on try $attempt"
               exit 0
             fi
