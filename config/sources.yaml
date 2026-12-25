@@ -26,6 +26,11 @@
 #   control bucket (licence-edits.json, lc_core.licence_edits) and, unlike the edits above, are read by the
 #   snapshot, DeDi, the API and the site (lc_core.licence.effective). class and permissions change only here.
 #   The page counts each edit as "not yet copied to the registry" until a pull request copies it here.
+# trial_restart: {date, pr, why} on a source on trial: a pull request that fixes a fault of ours behind its failures
+#   sets it (or bumps it): date, the fix's day (YYYY-MM-DD); pr, its number (#<n>); why, the fix in a few words.
+#   The trial's next run sees a value it hasn't stored and drops the failed days counted so far
+#   (trial-count-restarted), so our fault never eats into the source's days (owner, 2026-12-25; lc_core.validity,
+#   docs/source-trials.md). It never lifts an invalid mark: only the owner's re-approval does.
 # pipeline: present once a source is built and running in the daily cycle. The site's
 #   System page and the status views are drawn from these entries, so adding a source
 #   here (with its job and store) is all they need.
@@ -1106,6 +1111,10 @@ sources:
     licence: "none stated (Florida public records)"
     cadence: daily
     status: active
+    trial_restart:  # the SFTP timeouts of 2026-12-24/25 were the gateway's; the fix gives the trial fresh days
+      date: "2026-12-25"
+      pr: "#230"
+      why: "Florida SFTP step trace"
     url: https://dos.sunbiz.org/data-definitions/cor.html
     terms_url: https://dos.fl.gov/sunbiz/other-services/data-downloads/
     licence_record:  # licence pass-through §3.1, from this entry's licence and terms_url (no licence stated)

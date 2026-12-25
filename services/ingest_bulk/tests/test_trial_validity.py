@@ -1,5 +1,6 @@
 """A trial job stops once its source is marked invalid, counts its failed days, and starts over once the owner
-re-approves it (lc_core.validity; owner decision 2026-11-22)."""
+re-approves it (lc_core.validity; owner decision 2026-11-22). Days failed through our own faults don't count, and a
+fix's trial_restart drops the days so far (owner decision 2026-12-25)."""
 
 from ingest_bulk.job import trial_gate, trial_outcome
 
@@ -51,7 +52,7 @@ def test_paused_busy_and_halted_runs_count_nothing_and_a_measured_run_clears_the
     outcome(store, "busy")
     assert store.files == {}
     outcome(store, "held", {"reason": "volume guard"})
-    assert store.files["validity.json"]["failedDays"] == ["2026-11-23"]
+    assert [(d["day"], d["class"]) for d in store.files["validity.json"]["failedDays"]] == [("2026-11-23", "unknown")]
     outcome(store, "already-done", at="2026-11-24T03:00:00Z")
     assert store.files["validity.json"]["failedDays"] == []
 
@@ -59,3 +60,48 @@ def test_paused_busy_and_halted_runs_count_nothing_and_a_measured_run_clears_the
 def test_a_source_never_marked_runs():
     store = Store()
     assert trial_gate("xx", store, decisions={}) is True
+
+
+def test_a_trial_failing_only_through_our_own_faults_is_never_marked_invalid():
+    store, events = Store(), []
+    for day in ("23", "24", "25", "26"):
+        outcome(store, "denied", {"rule": "bad-url", "reason": "not a URL the gateway takes"}, at=f"2026-12-{day}T03:00:00Z",
+                log=events)
+    validity = store.files["validity.json"]
+    assert "invalid" not in validity and {d["class"] for d in validity["failedDays"]} == {"ours"}
+    assert [e["event"] for e in events] == ["trial-day-not-counted"] * 4
+    assert trial_gate("xx", store, decisions={}, restart=False) is True
+
+
+def test_an_exception_of_ours_does_not_count_but_the_sources_own_errors_do():
+    from ingest_bulk.job import trial_note
+
+    store, events = Store(), []
+    trial_note("xx", store, failed=True, failure={"error": "KeyError", "message": "'CorNumber'"}, now="2026-12-23T03:00:00Z",
+               threshold=2, log=events.append)
+    trial_note("xx", store, failed=True, failure={"error": "FetchError", "status": 503, "message": "503"},
+               now="2026-12-24T03:00:00Z", threshold=2, log=events.append)
+    assert "invalid" not in store.files["validity.json"]
+    trial_note("xx", store, failed=True, failure={"error": "FetchError", "status": 503, "message": "503"},
+               now="2026-12-25T03:00:00Z", threshold=2, log=events.append)
+    assert store.files["validity.json"]["invalid"]["failedDays"] == ["2026-12-24", "2026-12-25"]
+    assert events[-1]["event"] == "trial-invalidated"
+
+
+def test_a_fix_with_a_new_restart_marker_gives_the_trial_fresh_days():
+    store = Store({"failedDays": ["2026-12-24", "2026-12-25"]})  # two days in the old format (Florida's)
+    events = []
+    marker = {"marker": "2026-12-25 #230", "why": "Florida SFTP step trace"}
+    assert trial_gate("us-fl-dos", store, decisions={}, log=events.append, restart=marker, now="2026-12-26T02:30:00Z")
+    assert events == [{"event": "trial-count-restarted", "source": "us-fl-dos", "marker": "2026-12-25 #230",
+                       "previous": None, "failedDays": 2, "dropped": 2}]
+    assert store.files["validity.json"]["failedDays"] == []
+    events.clear()
+    assert trial_gate("us-fl-dos", store, decisions={}, log=events.append, restart=marker)
+    assert events == []  # the same marker: nothing more
+
+
+def test_the_trial_gate_reads_the_restart_marker_from_the_registry():
+    store, events = Store({"failedDays": ["2026-12-24"]}), []
+    assert trial_gate("us-fl-dos", store, decisions={}, log=events.append)
+    assert events[0]["event"] == "trial-count-restarted" and events[0]["marker"] == "2026-12-25 #230"

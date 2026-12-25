@@ -28,6 +28,12 @@ The first rule whose `when` matches the failure decides its class and its next s
 | ours | A fault on our side: code, config, a model ID | The fix queue. Emailed once it has lasted `alert.ours_after_days`. |
 | owner | Needs the owner: a credential, a re-approval, a refusal (401, 403, 451) to take up with the source | Emailed the day it opens; the admin page's Issues tab shows the step. A refusing source is held too, so we stop asking it. |
 
+The same rules class a trial's failed days (`lc_core.validity`; owner, 2026-12-25: "issues caused by our own code
+must not eat into a trial's days"). There only a named rule decides: a failure that only the catch-all matches is
+`unknown`, and counts towards the invalid mark, while a day of `ours` never does. The rules named as ours (our
+code's own exceptions, our gateway refusing our own request) come just before the catch-all
+(`docs/source-trials.md`).
+
 ## Automatic holds
 
 A source (on the `ingest-bulk` image) that failed with a hold rule on every try of a day is held from the next
