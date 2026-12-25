@@ -11,7 +11,7 @@
 #   3. Creates a versioned bucket for Terraform state.
 #   4. Runs Terraform: service accounts, buckets, Workload Identity for the
 #      lei-commons GitHub org, Firestore, Artifact Registry, secrets, budget.
-#   5. Prints the GitHub org variables to set (and sets them if `gh` is logged in).
+#   5. Prints the GitHub org secrets and variables to set (and sets them if `gh` is logged in).
 #
 # The instance's own values are never in the public code: --domain (the site's domain) and the guardian
 # GitHub App's IDs are taken from the running site when not given (the App's IDs also from GitHub, with gh).
@@ -213,8 +213,10 @@ PUBLISHER="$(terraform output -json service_accounts | python3 -c 'import json,s
 CONTROL_URI="$(terraform output -raw control_state_uri)"
 GH_LOGIN="$(gh api user --jq .login 2>/dev/null || echo '<your-github-login>')"
 
-# STATE_CHECK_ENFORCED: deploys stop unless they can read state.json (Terraform above has just let the deployer read it).
-declare -A VARS=(
+# The instance's values are organisation SECRETS, not variables: the code repository's workflow logs are public,
+# and GitHub hides secrets in logs but prints variables (docs repository, 04-designs/instance-separation.md).
+# Private repositories on GitHub's free plan see neither; they keep their own repository-level copies.
+declare -A SECRETS=(
   [GCP_PROJECT_ID]="$PROJECT"
   [GCP_REGION]="$REGION"
   [GCP_WIF_PROVIDER]="$WIF"
@@ -222,20 +224,34 @@ declare -A VARS=(
   [GCP_PUBLISHER_SA]="$PUBLISHER"
   [LC_CONTROL_STATE_URI]="$CONTROL_URI"
   [OWNER_LOGIN]="$GH_LOGIN"
+)
+# STATE_CHECK_ENFORCED: deploys stop unless they can read state.json (Terraform above has just let the deployer
+# read it). A switch, not an instance value, so a variable.
+declare -A VARS=(
   [STATE_CHECK_ENFORCED]="true"
 )
 # The control state (running or paused, paused components, the budget) is not a GitHub variable: it lives
 # only in state.json above, and the owner changes it on the admin page (owner decision 2026-11-21).
 
 echo
+echo "GitHub organisation secrets for ${ORG} (shown here, in your own shell, only):"
+for k in "${!SECRETS[@]}"; do printf '  %-22s %s\n' "$k" "${SECRETS[$k]}"; done
 echo "GitHub organisation variables for ${ORG}:"
 for k in "${!VARS[@]}"; do printf '  %-22s %s\n' "$k" "${VARS[$k]}"; done
 
 if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
   read -r -p "Set these on github.com/${ORG} now with gh? [y/N] " ok
   if [[ "$ok" == "y" || "$ok" == "Y" ]]; then
+    # A rerun never overwrites a secret or variable the owner has set.
+    have_secrets="$(gh secret list --org "$ORG" --json name --jq '.[].name' 2>/dev/null || true)"
+    for k in "${!SECRETS[@]}"; do
+      if grep -qx "$k" <<<"$have_secrets"; then
+        echo "  kept secret $k (already set)"
+      else
+        gh secret set "$k" --org "$ORG" --visibility all --body "${SECRETS[$k]}"
+      fi
+    done
     for k in "${!VARS[@]}"; do
-      # A rerun never overwrites a variable the owner has set.
       if gh variable get "$k" --org "$ORG" >/dev/null 2>&1; then
         echo "  kept $k (already set)"
       else
@@ -245,9 +261,9 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     echo "Done."
   fi
 else
-  echo "Set them at https://github.com/organizations/${ORG}/settings/variables/actions"
+  echo "Set them at https://github.com/organizations/${ORG}/settings/secrets/actions (secrets) and .../variables/actions"
 fi
 
 echo
-echo "Bootstrap complete. A first run leaves the system PAUSED; a rerun keeps the control state and variables as they were."
+echo "Bootstrap complete. A first run leaves the system PAUSED; a rerun keeps the control state, secrets and variables as they were."
 echo "After a first run: follow docs/day-zero.md, then set the state to running on the admin page when ready."

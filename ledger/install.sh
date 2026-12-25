@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Installs the sync workflow and its settings in the ledger repositories.
 # Run by the owner's GitHub login (it writes a workflow file, which no App may).
-#   ./ledger/install.sh                 # the project: GCP_PROJECT_ID, else the organisation's variable of that name
-#   GCP_PROJECT_ID=<project-id> ./ledger/install.sh
+#   GCP_PROJECT_ID=<project-id> GCP_WIF_PROVIDER=<provider> ./ledger/install.sh
+# Each value falls back to the organisation's variable of that name, where one is still set (the instance's
+# values are organisation secrets now, which can't be read back: bootstrap/bootstrap.sh prints them).
 # Safe to rerun: it updates the workflow and the variables in place.
 set -euo pipefail
 
@@ -10,6 +11,8 @@ ORG=lei-commons
 # The instance's project is never in this public code.
 PROJECT="${GCP_PROJECT_ID:-$(gh variable get GCP_PROJECT_ID --org "$ORG" 2>/dev/null || true)}"
 [ -n "$PROJECT" ] || { echo "set GCP_PROJECT_ID to the cloud project's ID" >&2; exit 1; }
+WIF="${GCP_WIF_PROVIDER:-$(gh variable get GCP_WIF_PROVIDER --org "$ORG" 2>/dev/null || true)}"
+[ -n "$WIF" ] || { echo "set GCP_WIF_PROVIDER to the Workload Identity provider (terraform output workload_identity_provider)" >&2; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 put_file() { # repo path message file
@@ -54,7 +57,7 @@ EOF
   gh variable set LC_MAKER_APP_ID -R "$ORG/$repo" \
     --body "$(gh api "orgs/$ORG/installations" --jq '.installations[] | select(.app_slug == "lei-commons-maker") | .app_id')"
   gh variable set GCP_WIF_PROVIDER -R "$ORG/$repo" \
-    --body "$(gh variable get GCP_WIF_PROVIDER --org "$ORG")"
+    --body "$WIF"
   echo "installed in $repo"
 }
 

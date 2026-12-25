@@ -19,9 +19,12 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGION: ${{ vars.GCP_REGION }}
-  PROJECT: ${{ vars.GCP_PROJECT_ID }}
-  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/lei-commons/ingest-browser
+  REGION: ${{ secrets.GCP_REGION }}
+  PROJECT: ${{ secrets.GCP_PROJECT_ID }}
+  IMAGE: ${{ secrets.GCP_REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/lei-commons/ingest-browser
+  # gcloud prints errors only; never prompts (docs repository, 04-designs/instance-separation.md, step 2).
+  CLOUDSDK_CORE_VERBOSITY: error
+  CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
 
 jobs:
   deploy:
@@ -46,27 +49,32 @@ jobs:
           PY
           cat jobs.txt
           [ -s jobs.txt ] || { echo "::error::no source uses ingest-browser"; exit 1; }
+      - name: Hide the instance's derived values (this repository's logs are public)
+        env:
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+        run: bash scripts/mask_instance_values.sh
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Deploy only while the system is running (the owner's control state)
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           STATE_CHECK_ENFORCED: ${{ vars.STATE_CHECK_ENFORCED }}
         run: python3 scripts/check_system_state.py deploy:ingest-browser
       - name: Build and push
         run: |
-          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
-          docker build -f services/ingest_browser/Dockerfile -t "$IMAGE:$GITHUB_SHA" .
-          docker push "$IMAGE:$GITHUB_SHA"
+          scripts/quietly.sh gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          scripts/quietly.sh docker build -f services/ingest_browser/Dockerfile -t "$IMAGE:$GITHUB_SHA" .
+          scripts/quietly.sh docker push "$IMAGE:$GITHUB_SHA"
       - name: Deploy the jobs
         run: |
           GATEWAY="$(gcloud run services describe conduct-gateway --region "$REGION" --format='value(status.url)')"
+          echo "::add-mask::$GATEWAY"
           while read -r job source mode; do
             gcloud run jobs describe "$job" --region "$REGION" >/dev/null 2>&1 || echo "$job" >> new_jobs.txt
-            gcloud run jobs deploy "$job" --region "$REGION" --image "$IMAGE:$GITHUB_SHA" \
+            scripts/quietly.sh gcloud run jobs deploy "$job" --region "$REGION" --image "$IMAGE:$GITHUB_SHA" \
               --service-account "lc-ingest@$PROJECT.iam.gserviceaccount.com" \
               --network lc-jobs --subnet "lc-jobs-$REGION" --vpc-egress all-traffic \
               --set-env-vars "LC_SOURCE=$source,LC_MODE=$mode,LC_GATEWAY_URL=$GATEWAY,LC_DATA_BUCKET=$PROJECT-data,LC_CONTROL_STATE_URI=gs://$PROJECT-control/state.json" \
@@ -78,5 +86,5 @@ jobs:
           [ -s new_jobs.txt ] || { echo "no new jobs"; exit 0; }
           while read -r job; do
             grep -q "^$job .* fallback$" jobs.txt && continue  # a fallback runs only when the cycle needs it
-            gcloud run jobs execute "$job" --region "$REGION" --async
+            scripts/quietly.sh gcloud run jobs execute "$job" --region "$REGION" --async
           done < new_jobs.txt

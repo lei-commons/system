@@ -22,13 +22,18 @@ concurrency:
   group: deploy-cycle
   cancel-in-progress: false
 
+env:
+  # gcloud prints errors only; never prompts (docs repository, 04-designs/instance-separation.md, step 2).
+  CLOUDSDK_CORE_VERBOSITY: error
+  CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      REGION: ${{ vars.GCP_REGION }}
-      CYCLE_SA: lc-workflow@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+      REGION: ${{ secrets.GCP_REGION }}
+      CYCLE_SA: lc-workflow@${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,26 +42,30 @@ jobs:
       - run: pip install pyyaml
       - name: The committed cycle matches the registry and config/cycle.yaml
         run: python scripts/render_cycle.py --check
+      - name: Hide the instance's derived values (this repository's logs are public)
+        env:
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+        run: bash scripts/mask_instance_values.sh
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Deploy only while the system is running (the owner's control state)
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           STATE_CHECK_ENFORCED: ${{ vars.STATE_CHECK_ENFORCED }}
         run: python3 scripts/check_system_state.py deploy:cycle
 
       - name: Self-test the cycle's logic in Workflows
         run: |
           python scripts/render_cycle.py --selftest "$RUNNER_TEMP/selftest.yaml"
-          gcloud workflows deploy daily-cycle-selftest --location "$REGION" --source "$RUNNER_TEMP/selftest.yaml" \
+          scripts/quietly.sh gcloud workflows deploy daily-cycle-selftest --location "$REGION" --source "$RUNNER_TEMP/selftest.yaml" \
             --service-account "$CYCLE_SA" --description "Self-test of the daily cycle's retry and skip logic (deploy-cycle.yml)" --quiet
-          name=$(gcloud workflows run daily-cycle-selftest --location "$REGION" --format='value(name)')
+          name=$(scripts/quietly.sh --stdout gcloud workflows run daily-cycle-selftest --location "$REGION" --format='value(name)')
           state=$(gcloud workflows executions describe "$name" --location "$REGION" --format='value(state)')
           error=$(gcloud workflows executions describe "$name" --location "$REGION" --format='value(error.payload)')
-          gcloud workflows delete daily-cycle-selftest --location "$REGION" --quiet || true
+          scripts/quietly.sh gcloud workflows delete daily-cycle-selftest --location "$REGION" --quiet || true
           echo "self-test: $state"
           echo "$error" | grep -o '"code": *"[a-z-]*"\|"failed": *\[[^]]*\]' || true
           [ "$state" = FAILED ] || { echo "::error::the self-test cycle should end as failed (a source never succeeded); it ended $state"; exit 1; }
@@ -68,7 +77,7 @@ jobs:
 
       - name: Deploy daily-cycle
         run: |
-          gcloud workflows deploy daily-cycle --location "$REGION" --source infra/workflows/daily-cycle.yaml \
+          scripts/quietly.sh gcloud workflows deploy daily-cycle --location "$REGION" --source infra/workflows/daily-cycle.yaml \
             --service-account "$CYCLE_SA" \
             --description "Ingest every source (each independent, failures retried), then snapshot, then load the serving database." --quiet
           echo "Deployed steps:"

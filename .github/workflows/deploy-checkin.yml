@@ -18,32 +18,40 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/lei-commons/checkin
+  REGION: ${{ secrets.GCP_REGION }}
+  IMAGE: ${{ secrets.GCP_REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/lei-commons/checkin
+  # gcloud prints errors only; never prompts (docs repository, 04-designs/instance-separation.md, step 2).
+  CLOUDSDK_CORE_VERBOSITY: error
+  CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Hide the instance's derived values (this repository's logs are public)
+        env:
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+        run: bash scripts/mask_instance_values.sh
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Deploy only while the system is running (the owner's control state)
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           STATE_CHECK_ENFORCED: ${{ vars.STATE_CHECK_ENFORCED }}
         run: python3 scripts/check_system_state.py deploy:checkin
       - name: Build and push
         run: |
-          gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" --quiet
-          docker build -f services/checkin/Dockerfile -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
-          docker push --all-tags "$IMAGE"
+          scripts/quietly.sh gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          scripts/quietly.sh docker build -f services/checkin/Dockerfile -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+          scripts/quietly.sh docker push --all-tags "$IMAGE"
       - name: Roll out, if the job exists
         run: |
-          if gcloud run jobs describe checkin --region "${{ vars.GCP_REGION }}" >/dev/null 2>&1; then
-            gcloud run jobs update checkin --region "${{ vars.GCP_REGION }}" --image "$IMAGE:$GITHUB_SHA"
+          if gcloud run jobs describe checkin --region "$REGION" >/dev/null 2>&1; then
+            scripts/quietly.sh gcloud run jobs update checkin --region "$REGION" --image "$IMAGE:$GITHUB_SHA"
           else
             echo "::notice::checkin doesn't exist yet (the owner's bootstrap rerun creates it); the image is pushed"
           fi

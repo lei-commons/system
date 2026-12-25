@@ -44,7 +44,7 @@ If the project sits in an organization with a domain-restricted-sharing policy, 
 
 Project IDs are global, so pick a unique one such as `my-directory-01`. The script shows the Terraform plan and asks before applying. It is safe to re-run.
 
-At the end it prints the GitHub org variables. If you are logged in to `gh` in Cloud Shell (`gh auth login`), it can set them for you; otherwise add them at *Org settings → Secrets and variables → Actions → Variables*.
+At the end it prints the GitHub org secrets (the instance's values: project, region, Workload Identity provider, identities, the owner's login) and the one org variable (`STATE_CHECK_ENFORCED`). They are secrets because the code repository's workflow logs are public and GitHub hides secrets there. If you are logged in to `gh` in Cloud Shell (`gh auth login`), it can set them for you; otherwise add them at *Org settings → Secrets and variables → Actions*.
 
 ## Deploy the gateway
 
