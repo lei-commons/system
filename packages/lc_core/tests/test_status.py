@@ -70,6 +70,36 @@ TRIAL_WORDS = {
     "nz-charities": {"Registered": "active", "Deregistered": "inactive", "Removed": "inactive"},
 }
 
+# The same for production sources: every word the daily snapshot's manifest once counted as unmapped
+# (stats.unmappedStatus). The words of 2026-12-26: 20 words, 89 records, in three registers.
+SNAPSHOT_WORDS = {
+    "ie-cro": {
+        "Administration": "active", "Administration (UK)": "active",
+        "Liquidation (UK)": "in-liquidation", "Liquidation stayed": "in-liquidation",
+        "Dissolved by Divis": "dissolved", "Deleted per SE merge": "merged",
+        "De-Registered Investment Company": "inactive",
+        "Deleted CB Conversion": "unknown", "Deleted as per SE Tr": "unknown",
+    },
+    "sg-acra": {
+        "Under Judicial Management": "active", "Cancellation In Progress": "active",
+        "Revoked (Failed To Transfer Registration)": "struck-off",
+        "Ceased Registration (Transferred to Singapore)": "unknown",
+        "Ceased Registration": "inactive",  # the exact word still wins over the longer one
+    },
+    "us-ct-sots": {
+        "Registered": "active", "Pending Conversion": "active", "Pending Domestication": "active",
+        "Active - Pending Domestication": "active", "Pending Merger": "active", "Removed": "inactive",
+        "Pending Filing": "unknown",
+    },
+}
+
+
+@pytest.mark.parametrize("source", sorted(SNAPSHOT_WORDS))
+def test_every_word_a_snapshot_counted_unmapped_is_mapped(source):
+    m = status.load()
+    words = SNAPSHOT_WORDS[source]
+    assert {w: m.category(source, w) for w in words} == {w: (c, True) for w, c in words.items()}
+
 
 @pytest.mark.parametrize("source", sorted(TRIAL_WORDS))
 def test_every_word_a_trial_measured_is_mapped(source):
