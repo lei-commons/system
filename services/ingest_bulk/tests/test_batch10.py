@@ -140,6 +140,29 @@ def test_poland_fetch_asks_p_then_s_and_writes_what_it_finds(capsys):
     assert len(records) == 3
 
 
+def test_poland_fetch_says_why_each_number_was_missing(capsys):
+    """A number not found is counted by how each register answered (404, 400, or an answer that isn't an extract),
+    and a bulletin number not found is counted apart: the bulletin lists numbers that exist (the 2026-12-25 trial
+    found 111 of 147 numbers "missing" and the events couldn't say why)."""
+    class Odd(KrsGateway):
+        def get_json(self, target):
+            if "OdpisAktualny/0000000003" in target:
+                self.asked.append(target)
+                return {"komunikat": "not an extract"}  # a 200 whose shape isn't an extract
+            if "OdpisAktualny/0000000002?rejestr=S" in target:
+                self.asked.append(target)
+                raise FetchError(f"{target} answered 400", 400)
+            return super().get_json(target)
+
+    gateway = Odd({1: "P"}, bulletin=[9])
+    krs_fetch(gateway, "krs:1:4:2026-12-21", io.BytesIO(), clock=iter(range(100)).__next__)
+    event = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert event["missingWhy"] == {"P 404": 2, "S 400": 1, "S 404": 1, "P no extract": 1, "S no extract": 1}
+    assert "missing 3" in event["reason"] and "(asked 1, missing 1)" in event["reason"]
+    assert "missing why: P 404 2, P no extract 1, S 400 1, S 404 1, S no extract 1" in event["reason"]
+    assert "failed: none" in event["reason"]
+
+
 def test_poland_fetch_fails_only_when_many_answers_fail():
     out = io.BytesIO()
     krs_fetch(KrsGateway({1: "P"}, fail={2}), "krs:1:4:", out)  # one failure in three: counted, the run goes on

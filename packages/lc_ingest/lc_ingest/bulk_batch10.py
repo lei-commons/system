@@ -143,6 +143,8 @@ def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
     seen = set(numbers)
     stats = Counter()
     statuses = Counter()
+    why_missing = Counter()  # per register, how a number wasn't found: "P 404", "S 400", "P no extract"
+    from_bulletin = set()
     began = clock()
     bulletin = []
     for day in [d for d in days.split(",") if d]:
@@ -163,6 +165,7 @@ def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
         if n not in seen and stats["bulletin asked"] < int(cfg["bulletin_numbers"]):
             seen.add(n)
             numbers.append(n)
+            from_bulletin.add(n)
             stats["bulletin asked"] += 1
     out.write(b"\n")  # never an empty file (the run's file check refuses one), even if no number is found
     written = 1
@@ -176,12 +179,16 @@ def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
         per_number = seconds / max(asked, 1)
         return {"event": event, "source": "pl-krs", "count": asked, "records": found_count, "seconds": round(seconds),
                 "total": top_seen, "statuses": {str(k): v for k, v in sorted(statuses.items())},
+                "missingWhy": dict(sorted(why_missing.items())),
                 "days": round(per_number * max(int(cfg["top"]), top_seen) / 86400, 1),
                 "reason": (f"P {stats['found in P']}, S {stats['found in S']}, missing {stats['missing']}, errors "
                            f"{stats['errors']}, requests {stats['requests']}, bulletins failed "
                            f"{stats['bulletins failed']}, bulletin numbers "
-                           f"{stats['bulletin listed']} (asked {stats['bulletin asked']}); days: a full pass at this "
-                           "run's pace"), **extra}
+                           f"{stats['bulletin listed']} (asked {stats['bulletin asked']}, missing "
+                           f"{stats['bulletin missing']}); missing why: "
+                           f"{', '.join(f'{k} {v}' for k, v in sorted(why_missing.items())) or 'none'}; failed: "
+                           f"{', '.join(f'{k} {v}' for k, v in sorted(statuses.items())) or 'none'}; days: a full "
+                           "pass at this run's pace"), **extra}
 
     for number in numbers:
         if clock() - began > budget:
@@ -200,6 +207,7 @@ def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
                 if isinstance(exc, Denied) and exc.rule != "upstream-error":
                     raise
                 if isinstance(exc, FetchError) and exc.status in (400, 404):
+                    why_missing[f"{register} {exc.status}"] += 1
                     continue  # not in this register
                 stats["errors"] += 1
                 statuses[_krs_failure(exc)] += 1
@@ -209,8 +217,12 @@ def krs_fetch(gateway, url: str, out, clock=time.monotonic) -> int:
                 found = answer
                 stats[f"found in {register}"] += 1
                 break
+            # An answer that isn't an extract: counted apart, so a changed answer shape can't pass for "missing"
+            why_missing[f"{register} no extract"] += 1
         else:
             stats["missing"] += 1
+            if number in from_bulletin:
+                stats["bulletin missing"] += 1  # the bulletin lists numbers that exist: these should be found
         in_a_row = in_a_row + 1 if failed else 0
         if found is not None:
             found_count += 1
