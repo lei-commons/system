@@ -78,7 +78,7 @@ from datetime import date
 from lc_core.directory_id import mint
 
 from .gleif import Skip
-from .quality import EMAIL, PHONE
+from .repair import EMAIL, PHONE
 
 
 def _clean(value) -> str:

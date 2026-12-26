@@ -9,6 +9,7 @@
 // edits are laid over the registry in git; a source's id, its approval and its
 // pipeline (job, store, record id) are shown but can't be changed here.
 import { ADMIN_API, actionBar, api, codeForm, errorBox, flag, fmt, h } from "../lib.js";
+import { anomalyBox } from "./anomalies.js";
 
 const STATUS = { approved: ["good", "✓", "Approved"], denied: ["bad", "✕", "Denied"], pending: ["warn", "◷", "Pending"],
   invalid: ["bad", "⊘", "Invalid"], unknown: ["idle", "?", "Unknown"] };
@@ -396,6 +397,7 @@ function row(s, d, reload) {
       h("span", { class: "muted" }, ` · ${when(o.hint_at)}`), h("div", { class: "hint-text" }, o.hint)) : null,
     validityBox(s),
     credentialBox(s),
+    s.stage === "production" ? anomalyBox(s.anomalies) : null,
     held ? h("p", { class: "held" }, "Records are kept in the private store and ledger, but left out of the snapshot, database and site while this source isn't approved.") : null,
     h("div", { class: "decision muted" }, ap.decided ? `Last decision: ${ap.status} by ${ap.by} on ${when(ap.at)}${ap.reason ? " · “" + ap.reason + "”" : ""}`
       : `Starting status: ${ap.status}${ap.reason ? " · " + ap.reason : ""}`,

@@ -5,6 +5,7 @@
 // against the checklist in docs/source-trials.md. A source moves to production only by a pull request the
 // owner approves on the Approvals page.
 import { ADMIN_API, api, errorBox, flag, fmt, h } from "../lib.js";
+import { anomalyBox } from "./anomalies.js";
 
 const pct = (v) => (v === undefined || v === null ? "–" : `${v}%`);
 
@@ -18,19 +19,34 @@ function pairs(rows, empty) {
   return h("table", { class: "data compact" }, ...rows.map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", { class: "num" }, typeof v === "number" ? fmt(v) : v))));
 }
 
-// The checklist (docs/source-trials.md), judged from the numbers where they can be.
-function checks(t) {
+const share = (v) => (v === undefined || v === null ? "?%" : v > 0 && v < 0.001 ? "<0.001%" : `${+v.toFixed(3)}%`);
+
+// The checklist's automatic part (docs/source-trials.md), judged by the API as the daily check-in judges it
+// (lc_core.trial_checks with config/cycle.yaml checkin.trials; owner, 2026-12-26: fix first, then repair field by
+// field, then leave out what can't be used). The rest (a plausible count, the fields filled, the sample) is read
+// from the numbers and the sample below.
+function checks(t, d) {
   const q = t.report || {};
-  const anomalies = Object.values(q.anomalies || {}).reduce((a, b) => a + b, 0);
-  const contact = (q.anomalies || {})["contact-like value (email or phone)"] || 0;
+  const j = t.judged || {};
+  const c = j.checks || {};
+  const s = d.settings || {};
+  const waiting = Object.entries(j.anomalyKinds || {}).filter(([, v]) => v.inWindow);
+  const shown = waiting.slice(0, 3).map(([k, v]) => `${k} (fix day ${v.windowDay || "?"} of ${s.fix_window_days})`).join("; ")
+    + (waiting.length > 3 ? ` and ${waiting.length - 3} more` : "");
   return [
     ["A complete run with a quality report", !!t.report],
-    ["Records mapped", (q.records || 0) > 0],
-    ["Every status word mapped", t.report ? q.statusUnmapped === 0 : false],
-    ["No contact-like values", t.report ? contact === 0 : false],
-    [`Anomalies (${fmt(anomalies)}) under 1% of records`, t.report ? anomalies <= (q.records || 0) / 100 : false],
-    [`One main shape of registration number (${pct(q.mainShapeShare)})`, (q.mainShapeShare || 0) >= 90],
-  ];
+    [`At least ${fmt(s.min_records)} records measured (${fmt(q.records)})`, !!c.enoughRecords],
+    ["Every status word mapped", !!c.statusUnmapped],
+    [`Anomalous records, never published: ${share(j.anomalousPct)} (at most ${s.max_anomalous_pct}%)`, !!c.anomalous],
+    [waiting.length ? `Anomalies still in their fix window: ${shown}` : "No anomaly still in its fix window", !!c.fixWindow],
+    [`One main shape of registration number (${pct(q.mainShapeShare)}; at least ${d.mainShapePct}%)`, !!c.oneNumberShape],
+  ].concat(j.likelyMappingBug ? [[`Fixed, withheld or anomalous: ${share(j.touchedPct)}, over ${s.fixer_issue_pct}%: likely a mapping bug`, false]] : []);
+}
+
+function anomalyRows(t) {
+  const kinds = Object.entries((t.judged && t.judged.anomalyKinds) || {});
+  return kinds.map(([k, v]) => [k, `${fmt(v.count)} · ${share(v.pct)} · ${v.action || "?"}`
+    + (v.inWindow ? ` · fix day ${v.windowDay || "?"}` : "")]);
 }
 
 function sampleTable(sample) {
@@ -65,7 +81,7 @@ function notCountedText(v) {
     + (v.restart ? ` Count restarted ${v.restart.at} (${v.restart.marker}: ${v.restart.why}).` : "");
 }
 
-function trialCard(t) {
+function trialCard(t, d) {
   const q = t.report || {};
   const failure = t.health && t.health.lastFailure;
   const skipped = Object.values(q.skipped || {}).reduce((a, b) => a + b, 0);
@@ -85,18 +101,19 @@ function trialCard(t) {
       tile(fmt(q.statusUnmapped), "records with an unmapped status word", q.statusUnmapped ? "t8" : "t6"),
       tile(fmt(Object.values(q.anomalies || {}).reduce((a, b) => a + b, 0)), "anomalies", "t2")),
     h("h3", {}, "Checklist"),
-    h("ul", { class: "feed compact" }, ...checks(t).map(([label, ok]) => h("li", {},
+    h("ul", { class: "feed compact" }, ...checks(t, d).map(([label, ok]) => h("li", {},
       h("span", { class: `pill ${ok ? "good" : "warn"}` }, ok ? "✓" : "…"), " ", label))),
     t.report ? h("div", { class: "grid two" },
       h("div", {}, h("div", { class: "action-label" }, "Fields filled"),
         pairs([...Object.entries(q.fill || {}).map(([k, v]) => [k, pct(v)]),
           ...Object.entries(q.addressFill || {}).map(([k, v]) => [`address ${k}`, pct(v)])], "No fields.")),
       h("div", {}, h("div", { class: "action-label" }, "Why rows were skipped"), pairs(Object.entries(q.skipped || {}), "None."),
-        h("div", { class: "action-label" }, "Anomalies"), pairs(Object.entries(q.anomalies || {}), "None.")),
+        h("div", { class: "action-label" }, "Anomalies (share of records, and what the repair does)"), pairs(anomalyRows(t), "None.")),
       h("div", {}, h("div", { class: "action-label" }, "Status words"), pairs(q.statusWords, "None."),
         h("div", { class: "action-label" }, "Registration number shapes"), pairs(q.numberShapes, "None.")),
       h("div", {}, h("div", { class: "action-label" }, "Legal forms"), pairs(q.legalForms, "None."),
         h("div", { class: "action-label" }, "Countries"), pairs(q.countries, "None."))) : null,
+    anomalyBox(t.anomalies, { days: (d.settings || {}).fix_window_days, today: d.today }),
     t.report ? h("div", {}, h("h3", {}, `Sample of ${fmt((q.sample || []).length)} records`), sampleTable(q.sample)) : null);
 }
 
@@ -156,7 +173,7 @@ export async function render(root) {
     h("div", { class: "toolbar" }, h("h1", { style: { margin: 0, fontSize: "28px", letterSpacing: "-.02em" } }, "Trials"),
       h("span", { class: "muted" }, "New sources run here first, kept out of the database, until their data checks out")),
     h("p", { class: "muted" }, "Each source on trial runs every day after the production cycle, into its own store. Nothing from it reaches the snapshot, the database or the site. A source moves to production only through a pull request you approve on the Approvals page, quoting these numbers."),
-    d.trials.length ? h("div", { class: "grid", style: { gap: "18px" } }, ...d.trials.map(trialCard))
+    d.trials.length ? h("div", { class: "grid", style: { gap: "18px" } }, ...d.trials.map((t) => trialCard(t, d)))
       : h("p", { class: "empty" }, "No source is on trial."),
     d.webClaims ? h("div", { style: { marginTop: "18px" } }, webClaimsCard(d.webClaims)) : null));
 }

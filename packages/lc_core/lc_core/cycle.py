@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+from lc_core import trial_checks
+
 TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -61,7 +63,8 @@ def checkin(section) -> dict:
     """The daily check-in's settings (config/cycle.yaml checkin). Without the section, the check-in is off."""
     if not section:
         return {"enabled": False, "watchdog_utc": "", "final_after_minutes": 0, "github": [],
-                "recovery": {"enabled": False, "max_runs_per_day": 0, "wait_minutes": 0, "latest_start_utc": ""}}
+                "recovery": {"enabled": False, "max_runs_per_day": 0, "wait_minutes": 0, "latest_start_utc": ""},
+                "trials": trial_checks.settings(None)}
     if not isinstance(section.get("enabled"), bool):
         raise CycleConfigError("checkin.enabled must be true or false")
     times = {}
@@ -78,6 +81,10 @@ def checkin(section) -> dict:
     github = section.get("github") or []
     if not isinstance(github, list) or not all(isinstance(g, str) and GITHUB_WORKFLOW.match(g) for g in github):
         raise CycleConfigError("checkin.github must list '<owner>/<repo> <workflow name>' entries")
+    try:
+        trials = trial_checks.settings(section.get("trials"))  # the trials' automatic checks (lc_core.trial_checks)
+    except trial_checks.TrialChecksError as exc:
+        raise CycleConfigError(str(exc)) from exc
     return {
         "enabled": section["enabled"],
         **times,
@@ -87,6 +94,7 @@ def checkin(section) -> dict:
                      "wait_minutes": _whole(recovery.get("wait_minutes"), 0, 120, "checkin.recovery.wait_minutes"),
                      "latest_start_utc": latest},
         "github": list(github),
+        "trials": trials,
     }
 
 

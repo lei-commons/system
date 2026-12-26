@@ -6,8 +6,12 @@
    manifest and the done event (owner, 2026-11-23: no people's data is stored, and some sources' files hold
    rows about people that are dropped at step 4).
 4. Partition: map and filter every record, writing each to its shard's file on disk.
-5. Diff: one shard at a time, compare with the stored shard and stage the result.
-   Only one shard's records are ever in memory, so file size doesn't matter.
+5. Diff: one shard at a time, screen each entity record (lc_ingest.repair: fields repaired or withheld, records
+   that still can't be published anomalous; every trace in the anomaly ledger), compare with the stored shard and
+   stage the result. Only one shard's records are ever in memory, so file size doesn't matter. In ``measure`` mode
+   (config/sources.yaml volume_guard.anomalies_in_production, the default) the records are written exactly as
+   mapped and the screen only says what it would have done; in ``enforce`` mode only screened records are written,
+   and a run with more than max_anomalous_pct anomalous records is held, keeping the last good data.
 6. Guard: if an implausible share of existing records changed, stop with nothing written,
    unless the owner approved a one-time mapping upgrade for exactly this source and
    publication (config/sources.yaml volume_guard.mapping_upgrades); that is logged.
@@ -26,6 +30,7 @@ import os
 import tempfile
 import time
 from collections import Counter, defaultdict
+from datetime import date
 
 from lc_core import guard
 from lc_core.allowlist import AllowList
@@ -35,6 +40,8 @@ from lc_core.fetch import Denied, FetchError
 from . import filecheck
 from .ledger import VolumeGuardTripped, diff, volume_guard
 from .pipeline import map_records, separate_collision
+from .anomaly_ledger import AnomalyLedger
+from .repair import Screen
 from .store import decode_records, encode_records, shard_of
 
 KEEP_PROCESSED = 100
@@ -83,7 +90,7 @@ def denied_event(exc: Denied) -> dict:
 def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: str, allowlist: AllowList, log,
                kind: str = "entity", seen: bool = False, prepare=None, fetch=None, attempts: int = DOWNLOAD_ATTEMPTS,
                check_as: str = None, sleep=time.sleep, backoff: float = 30.0, guard_settings=None,
-               quality=None) -> str:
+               quality=None, today: date = None) -> str:
     """Return the outcome: halted, denied, already-done, held or done.
 
     ``find(gateway, manifest)`` returns (key, url, filename). ``key`` identifies
@@ -109,6 +116,10 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
     measured, the ``quality`` event is logged (counts only) and ``trial-report.json`` (with a sample) written to
     ``store``; nothing else is kept (no records, no changes, no copy of the file), and ``store``'s manifest
     notes the key as measured. The caller gives a trial its own small store and a key that names the code.
+
+    Entity records are screened the same way on trial and in production (lc_ingest.repair; owner, 2026-12-26): a
+    trial always enforces (it publishes nothing); production follows ``guard_settings.anomalies_in_production``.
+    ``today`` (for dates in the future) defaults to the trial's measuring day, or the run's day.
     """
     try:
         gate()
@@ -133,6 +144,8 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
         return "already-done"
 
     counts = Counter()
+    entities = kind == "entity"  # relationships have no name or dates: left as mapped
+    enforce = settings.anomalies_in_production == guard.ENFORCE
     source_id = f"src:{source}-{filename}"
     with tempfile.TemporaryDirectory(prefix="ingest-") as work:
         for sub in ("in", "stage"):
@@ -143,6 +156,10 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
             # is fetched again, every time logged, and nothing from it is kept (lc_ingest.filecheck).
             counts.clear()
             measure = quality() if quality else None
+            day = today or (measure.today if measure is not None else date.today())
+            ledger = AnomalyLedger(store, day, "enforce" if measure is not None or enforce else "measure", work, publish=key)
+            screen = measure.screen if measure is not None else Screen(day, scope="shard")
+            screen.sink = ledger.add if entities else None
             partitions = _Partitions(os.path.join(work, f"in-{attempt}"))
             os.makedirs(os.path.join(work, f"in-{attempt}"), exist_ok=True)
             try:
@@ -152,7 +169,7 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
                 with open(download, "rb") as f:
                     for record in map_records(read(f), counts, allowlist, mapper=mapper, kind=kind):
                         if measure is not None:
-                            measure.add(record)  # a trial measures and keeps nothing
+                            measure.add(record)  # a trial measures and screens, and keeps nothing
                         else:
                             partitions.add(record)
                 shards = partitions.close()
@@ -173,7 +190,7 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
             log({"event": "download-recovered", "source": source, "publish": key, "attempt": attempt})
         if measure is not None:  # a trial: the report is all it keeps
             os.remove(download)
-            return _measured(store, manifest, key, source, measure, counts, size, log)
+            return _measured(store, manifest, key, source, measure, counts, size, log, ledger)
         digest = _sha256(download)  # evidence of exactly which file was read; the file itself is never kept
         os.remove(download)  # the disk is memory on Cloud Run
 
@@ -197,12 +214,20 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
                 records = prepare(n, records, current, counts)
             owners = {k: v["lei"] for k, v in current.items() if v.get("lei")}
             updated = {}
+            screen.new_shard()  # repeats are found within a shard: a directory ID always lives in one
             for record in records:
                 record = separate_collision(record, owners, counts)
                 target = shard_of(record["directoryId"])
                 if target != n:
                     moved[target].append(record)  # kept apart under its own ID, in another shard
                     continue
+                if entities:
+                    # after ``prepare``, which may supply the name; measure mode writes the record as mapped
+                    screened = screen.record(screen.fields(record))
+                    if enforce:
+                        if screened is None:
+                            continue  # anomalous: never published, traced in the ledger
+                        record = screened
                 directory_id = record["directoryId"]
                 if seen:
                     seen_ids.add(directory_id)
@@ -232,6 +257,15 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
             for n in sorted(moved):
                 process(n, moved.pop(n), out)
 
+        anomalies = ledger.finish(screen, key) if entities else None
+        if anomalies is not None:
+            log(_anomaly_event(source, key, anomalies))
+            if (enforce and anomalies["records"] >= settings.minimum
+                    and anomalies["anomalousPct"] > settings.max_anomalous_pct):
+                log({"event": "held", "publish": key, "anomalousPct": anomalies["anomalousPct"],
+                     "reason": f"{anomalies['anomalousPct']}% of the records are anomalous, over "
+                               f"{settings.max_anomalous_pct:g}%: the last good data is kept"})
+                return "held"
         try:
             volume_guard(changed_existing, manifest["records"], settings)
         except VolumeGuardTripped as exc:
@@ -262,10 +296,25 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
     return "done"
 
 
-def _measured(store, manifest, key, source, measure, counts, size, log) -> str:
-    """A trial's end: the quality event (counts only), the report with its sample, and the key noted as measured."""
-    log({"event": "quality", "source": source, "publish": key, "bytes": size, "quality": measure.summary(counts)})
-    report = measure.report(counts, publish=key)
+def _anomaly_event(source: str, key: str, summary: dict) -> dict:
+    """The ``anomalies`` event of a production run: counts by kind and action, the withheld fields, the anomalous
+    share, kinds new since the last run, and up to 3 examples per kind (lc_ingest.repair's value rules). In
+    ``measure`` mode these are what would have been done: nothing was changed."""
+    return {"event": "anomalies", "source": source, "publish": key, "mode": summary["mode"],
+            "records": summary["records"], "anomalousRecords": summary["anomalousRecords"],
+            "anomalousPct": summary["anomalousPct"], "withheldFields": summary["withheldFields"],
+            "passed": summary["passed"], "newKinds": summary["newKinds"],
+            "kinds": {kind: {"actions": k["actions"], "reason": k["reason"], "firstSeen": k["firstSeen"],
+                             "examples": k["examples"][:3]} for kind, k in summary["kinds"].items()}}
+
+
+def _measured(store, manifest, key, source, measure, counts, size, log, ledger) -> str:
+    """A trial's end: the anomaly ledger, the quality event (counts and a few examples), the report with its sample,
+    and the key noted as measured."""
+    anomalies = ledger.finish(measure.screen, key)  # each kind's first day carries over (the fix window)
+    report = measure.report(counts, publish=key, first_seen=anomalies["firstSeen"])
+    log({"event": "quality", "source": source, "publish": key, "bytes": size,
+         "quality": {**measure.summary(counts), "anomalyFirstSeen": report["anomalyFirstSeen"]}})
     store.write_json(f"trial-reports/{key.replace(' ', '_').replace('/', '-').replace('@', '')}.json", report)  # one per file
     store.write_json("trial-report.json", report)  # the latest
     manifest["processed"] = (manifest["processed"] + [key])[-KEEP_PROCESSED:]

@@ -44,20 +44,23 @@ Owner decisions 2026-11-22:
     versions after 1 day. A live trial rewrites its reports on every daily run (`trial-refreshed`), so the net
     never takes a live trial's report. It only catches leftovers the two paths above missed, for example when
     the system was paused and deploys didn't run.
-- **It reports.** The `quality` event in the status report (`status.yml`, in the private `lei-commons/status`)
-  carries counts and register vocabulary only, never names:
+- **It screens every record, as production does** (see "Anomalies" below).
+- **It reports.** The `quality` event, which the private status report (`status.yml` in `lei-commons/status`)
+  prints, carries counts, register vocabulary and a few examples:
   - records, and why rows were skipped;
   - how full each field and address part is;
   - the status words, and how many records have a word `config/status.yaml` doesn't map;
   - legal forms and countries;
   - the shapes of registration numbers;
-  - anomalies (a name holding an email address or phone number is dropped before it is measured, because it
-    may be a person's): repeated IDs, the same name and postcode twice, names that are too short, too long, have no
-    letters or hold a web address, dates in the future, before 1600 or out of order, and anything that looks
-    like an email or phone number.
+  - for each anomaly kind: how many records showed it, what the screen did, and up to 3 examples. An example
+    gives the directory ID, the register number, the field and the rule. It includes the offending value only
+    for a date or a name shape, cut to 60 characters. It never includes a contact-like value or an address;
+  - the anomalous records and their share, and the withheld fields.
 
-  The report in `trials/<source>/` holds the same with a sample of 25 records. The admin **Trials** tab shows
-  it, with the checklist below and the last failure.
+  The report in `trials/<source>/` holds the same, plus a sample of 25 records and each kind's first day
+  (`anomalyFirstSeen`). The admin **Trials** tab shows the report, the checklist below, the anomaly ledger's
+  summary and the last failure. The sample stays in the bucket; the daily check-in's report carries the counts
+  and examples only.
 - **It checks the file's layout.** New profiles name the columns they need. A file without them stops the run
   with the missing and present column names, never values. A layout read about in documentation, but never
   seen (the session never downloads), is confirmed or corrected on the first run.
@@ -136,12 +139,110 @@ Anything more in the same pull request (a profile fix, a new host, another regis
 approval as before, so fixes go in their own pull request first. The session merges a promotion once CI is green,
 and only when the trial's numbers pass this checklist, which the pull request quotes:
 
-1. at least one complete run has finished (a `quality` event), and the files' columns matched;
+1. at least one complete run has finished (a `quality` event), and the files' columns matched, with enough
+   records measured (at least `min_records`, config/cycle.yaml `checkin.trials`, 100 to start);
 2. the record count is plausible for the register, and skips are explained (people dropped, linked records);
 3. the fields the register is known for are filled, and the sample reads correctly;
 4. every status word is mapped (`statusUnmapped` is 0), so the status filter and dashboards are right;
-5. the anomalies are zero or explained, and there are no contact-like values;
-6. the registration numbers have one main shape.
+5. every anomaly kind has had its fix window: `fix_window_days` (3) cycle days from the day the kind first
+   appeared, for the fixer to trace it and try every fix it can, at both the field level and the record level;
+   and at most `max_anomalous_pct` (30%) of the records are anomalous (see "Anomalies");
+6. the registration numbers have one main shape (95% or more).
+
+Items 1, 4, 5 and 6 are checked automatically by one rule (`lc_core.trial_checks`), which both the daily check-in
+and the Trials tab use. The fixer judges items 2 and 3 from the check-in's report. Each measured trial's row there
+carries its fill rates (fields and address parts), status words, legal forms, number shapes and skip reasons. For
+each anomaly kind it also carries the count, share, reason, action, first day, window day and up to 3 examples.
+When these read right for the register, the fixer opens the promotion pull request; when they don't, it opens a
+mapping fix. The Trials tab's sample of records is still there for the owner.
+
+Before a promotion pull request merges, it must quote, for each anomaly kind, the count, the reason and the
+strategies the fixer tried. The fixer's status issue for that kind records those strategies. The session checks
+this at merge; no code enforces it.
+
+When promoted, the source publishes all its non-anomalous records. Its anomalous records stay in its anomaly
+ledger.
+
+## Anomalies: fix first, then withhold a field, then mark the record (owner, 2026-12-26)
+
+"Any record going into production, anomaly or field accuracy measurement MUST BE strictly enforced… try all possible
+strategies during trial to fix the anomalies, both field level and record level. ONLY if, finally, the record
+CANNOT be promoted, mark as anomalous record."
+
+Every ingestion run screens every entity record, on trial and in production (`lc_ingest.repair`, called by
+`lc_ingest.runner`, which every source's job uses). Each detector does one of four things:
+
+- **passes** the record;
+- **repairs a field**;
+- **withholds a field**: leaves it blank with its reason. This is the field fix of last resort;
+- **marks the record anomalous**: the record is never published.
+
+What each detector does:
+
+- **Dates.** A date written as a date-time or as YYYYMMDD is rewritten as YYYY-MM-DD. A date that can't be read,
+  is after the run's day or is before 1600 is withheld. So is a dissolution date that comes before the
+  incorporation date.
+- **Contact-like values.** An email address or phone number is withheld wherever it appears, so it is never
+  published.
+- **Long legal names.** A legal name longer than 250 characters has its spaces collapsed. If the source joined
+  several names into it, it is split: the first stays the legal name and the others become other names. If
+  neither works, the record is anomalous.
+- **Unusable legal names.** A legal name that is empty or one character long, has no letters, has undecodable
+  characters or holds a web address makes the record anomalous.
+- **Required fields.** A record needs a usable legal name, a directory ID, and a jurisdiction or a country. A
+  record missing any of them is anomalous, including one whose name was withheld as contact-like.
+- **Repeats.** The first record with a directory ID is kept; a later one is anomalous. A record is also anomalous
+  when an earlier record has the same name, country, postcode and register number, or the same name, country and
+  postcode where neither has a register number. Two exceptions:
+  - the same name, country and postcode with different register numbers is a distinct entity: it passes, counted
+    as `passed: distinct numbers`;
+  - a record already flagged as a possible duplicate and kept apart under constitution Article 4.2 passes.
+
+  In production, repeats are found within each store shard. A directory ID always lives in one shard, so repeated
+  IDs are always found. The same name under two different directory IDs is found only when both land in the same
+  shard.
+
+Every trace goes into the source's private **anomaly ledger**, which sits beside its store
+(`lc_ingest.anomaly_ledger`), so it has the store's retention and is deleted with a trial's store:
+
+- `<store>/anomalies/latest.jsonl` holds one line per trace from the latest day. Each line gives the publication,
+  directory ID, register number, kind, field, action, reason, rule and mode, and the record's first and last day
+  with that kind.
+  - The offending value appears only for a date or a name shape, cut to 60 characters. It never appears for a
+    contact-like value or an address.
+  - A source read in several files a day keeps the lines from all of them.
+  - The file holds at most 200,000 lines. Any more are only counted.
+- `<store>/anomalies/summary.json` holds the day's counts by kind and action, with each kind's reason, first and
+  last day, and up to 10 example lines. It also holds the withheld fields, the anomalous share, each run's own
+  counts and a 90-day history.
+
+Where the ledger is shown:
+
+- the admin **Trials** tab shows a trial's ledger summary, with each kind's fix-window day;
+- the admin **Data sources** page shows a production source's ledger summary;
+- the daily check-in's report carries the per-kind counts and examples.
+
+The full ledger stays in the bucket. The admin views don't page through it yet; they show the summary and its
+examples.
+
+**Production: measure first.** `config/sources.yaml` `volume_guard.anomalies_in_production` sets how production
+runs handle anomalies. It is `measure` until the owner has studied the impact and re-confirmed (owner,
+2026-12-26). In measure mode, a production run:
+
+- runs every check and field fix;
+- publishes its records exactly as before;
+- writes its ledger lines with `"mode": "measure"`;
+- logs an `anomalies` event with the counts of what it would have done. The check-in labels these "measured, not
+  applied";
+- never holds a run.
+
+Switching to `enforce` is a one-line config change. In enforce mode, production publishes only screened records.
+A run whose anomalous share is over `max_anomalous_pct` is then held like a volume-guard hold: the last good data
+is kept and the check-in flags it. Runs with fewer than the guard's `minimum` records aren't judged. Trials always
+enforce, since their data is never published.
+
+In either mode, an anomaly kind that is new since the source's previous run is flagged in the check-in for the
+fixer to trace.
 
 After promotion, the job's next run first deletes the trial's reports, then processes the publication into the
 source's store. The next snapshot adds those records as a normal changes day.

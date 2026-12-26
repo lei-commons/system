@@ -82,7 +82,14 @@ def test_the_checkin_settings_load_and_are_checked():
             "recovery": {"enabled": True, "max_runs_per_day": 1, "wait_minutes": 15, "latest_start_utc": "16:00"}}
     assert cycle.checkin(good)["github"] == ["o/r w"]
     assert cycle.load()["checkin"]["final_after_minutes"] == 120
+    # the trials' automatic checks (lc_core.trial_checks): defaults without the block
+    assert cycle.checkin(good)["trials"] == {"min_records": 100, "fix_window_days": 3, "fixer_issue_pct": 1.0}
+    assert cycle.checkin(None)["trials"]["min_records"] == 100
+    assert cycle.load()["checkin"]["trials"] == {"min_records": 100, "fix_window_days": 3, "fixer_issue_pct": 1.0}
     for bad in ({**good, "watchdog_utc": "8am"}, {**good, "github": ["no-workflow"]}, {**good, "final_after_minutes": 600},
-                {**good, "recovery": {**good["recovery"], "max_runs_per_day": 9}}, {**good, "enabled": "yes"}):
+                {**good, "recovery": {**good["recovery"], "max_runs_per_day": 9}}, {**good, "enabled": "yes"},
+                {**good, "trials": {"min_records": -1}}, {**good, "trials": {"fix_window_days": 0}},
+                {**good, "trials": {"fixer_issue_pct": 101}}, {**good, "trials": {"anomaly_tolerance_pct": {"x": 1}}},
+                {**good, "trials": {"max_anomalous_pct": 30}}):  # that one lives in config/sources.yaml volume_guard
         with pytest.raises(cycle.CycleConfigError):
             cycle.checkin(bad)
