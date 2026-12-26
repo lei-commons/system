@@ -11,6 +11,15 @@ def test_the_repository_settings_load():
     assert s["schedule_utc"] == "02:00" and s["cron"] == "0 2 * * *"
 
 
+def test_the_anomaly_impact_replay_settings_are_checked():
+    assert cycle.load()["anomaly_impact"] == {"tasks": 8, "report_retain_days": 30}
+    assert cycle.anomaly_impact(None) is None
+    for bad in ({"tasks": 0, "report_retain_days": 30}, {"tasks": 8, "report_retain_days": 0}, {"tasks": 8},
+                {"tasks": 8, "report_retain_days": 30, "extra": 1}, {"tasks": True, "report_retain_days": 30}):
+        with pytest.raises(cycle.CycleConfigError):
+            cycle.anomaly_impact(bad)
+
+
 def test_the_cron_follows_the_time():
     s = cycle.settings({"schedule_utc": "23:05", "sources": {"retry_wait_minutes": 1, "retries": 0, "browser_fallback_after_failures": 2}, "watchdogs": {"dedi_check_utc": "14:17"}, "timeouts_minutes": {"default": 120}})
     assert s["cron"] == "5 23 * * *"
