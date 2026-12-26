@@ -152,12 +152,14 @@ sources:
     unknown: [Converted]
 
   us-ct-sots:
-    active: [Active, Pending Withdrawal]
+    active: [Active, Registered, Pending Withdrawal, Pending Conversion, Pending Domestication,
+             Active - Pending Domestication, Pending Merger]   # a pending change: the entity still exists
     dissolved: [Dissolved]
     struck-off: [Forfeited, Revoked]
     merged: [Merged, Consolidated, Consolidation]
-    inactive: [Withdrawn, Cancelled, Inactive, Surrendered, Renunciated, Converted Out]
-    unknown: [Converted, Domesticated, Redomesticated]   # into or out of Connecticut: unclear from the word alone
+    inactive: [Withdrawn, Cancelled, Inactive, Surrendered, Renunciated, Converted Out, Removed]
+    unknown: [Converted, Domesticated, Redomesticated,   # into or out of Connecticut: unclear from the word alone
+              Pending Filing]                            # a filing not yet complete: not yet clear the entity exists
 
   br-rfb-cnpj:                 # lc_ingest.receita translates the code: 01 Null, 02 Active, 03 Suspended, 04 Unfit, 08 Closed
     active: [Active, ATIVA]
@@ -165,27 +167,30 @@ sources:
     dissolved: [Closed, BAIXADA]
 
   sg-acra:
-    active: [Live, Live Company, Registered, "Live (*"]
+    active: [Live, Live Company, Registered, "Live (*", Under Judicial Management,
+             Cancellation In Progress]   # still on the register (like a proposed strike-off)
     in-liquidation: ["In Liquidation*"]
     dissolved: ["Dissolved*"]
-    struck-off: ["Struck Off*", "Gazetted to be Struck Off*"]
+    struck-off: ["Struck Off*", "Gazetted to be Struck Off*", Revoked (Failed To Transfer Registration)]
     merged: [Amalgamated]
     inactive: [Cancelled, "Cancelled (*", Ceased Registration, Terminated, Expired, Withdrawn, Suspended,
                Registration expired and has not been renewed]
-    unknown: ["Converted*"]
+    unknown: ["Converted*",
+              Ceased Registration (Transferred to Singapore)]   # moved its registration: like a redomestication
 
   fi-prh:                      # no current situation means Active (lc_ingest.bulk.fi_record)
     active: [Active, Restructuring, "Restructuring*", Corporate restructuring]
     in-liquidation: [In liquidation, Liquidation, "Liquidation*", Bankruptcy, Bankrupt, "Bankruptcy*"]
 
   ie-cro:
-    active: [Normal, Strike Off Listed, Receivership, Examinership, Examination]
-    in-liquidation: [Liquidation]
-    dissolved: [Dissolved, Dissolved-20 years]
+    active: [Normal, Strike Off Listed, Receivership, Examinership, Examination, Administration, Administration (UK)]
+    in-liquidation: [Liquidation, Liquidation (UK), Liquidation stayed]   # a stayed winding-up is not ended
+    dissolved: [Dissolved, Dissolved-20 years, Dissolved by Divis]       # "by division": no single successor
     struck-off: [Struck Off]
-    merged: [Amalgamated, Dissolved PostMerger, Deleted CB Merger]
-    inactive: [Deregistered, Closed, Ceased, Ceased IRL, De-Registered ICAV]
-    unknown: [Converted, "Conv. to*"]
+    merged: [Amalgamated, Dissolved PostMerger, Deleted CB Merger, Deleted per SE merge]
+    inactive: [Deregistered, Closed, Ceased, Ceased IRL, De-Registered ICAV, De-Registered Investment Company]
+    unknown: [Converted, "Conv. to*",
+              Deleted CB Conversion, Deleted as per SE Tr]   # moved abroad (cross-border conversion, SE seat transfer)
 
   us-irs-eo-bmf:               # lc_ingest.bulk.IRS_STATUS spells out the IRS's exemption status codes
     active: [Unconditional exemption, Conditional exemption, Trust described in 4947(a)(2),
