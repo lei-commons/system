@@ -193,6 +193,9 @@ upstream_timeouts:
   opendata.csu.gov.cz: 180
   # Poland's KRS API (pl-krs): its trial's first request timed out at the default 30 s on 2026-12-24.
   api-krs.ms.gov.pl: 120
+  # Colombia's open-data portal (co-rues): its one large Socrata CSV export timed out at the default 30 s before
+  # it started answering (2026-12-25), as Pennsylvania's did.
+  www.datos.gov.co: 180
 
 crawler_policy:
   methods: [GET, HEAD]
