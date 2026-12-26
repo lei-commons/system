@@ -64,6 +64,20 @@ def test_every_word_cyprus_trial_measured_is_mapped():
     assert {w: m.category("cy-drcor", w) for w in CY_TRIAL_WORDS} == {w: (c, True) for w, c in CY_TRIAL_WORDS.items()}
 
 
+# Every status word a trial measured, per source: a word a trial reports as unmapped is added to config/status.yaml
+# and here, so the map can't lose it again (nz-charities' first trial, 2026-12-25: 250 records "Removed").
+TRIAL_WORDS = {
+    "nz-charities": {"Registered": "active", "Deregistered": "inactive", "Removed": "inactive"},
+}
+
+
+@pytest.mark.parametrize("source", sorted(TRIAL_WORDS))
+def test_every_word_a_trial_measured_is_mapped(source):
+    m = status.load()
+    words = TRIAL_WORDS[source]
+    assert {w: m.category(source, w) for w in words} == {w: (c, True) for w, c in words.items()}
+
+
 def test_an_exact_word_wins_over_a_prefix_and_a_longer_prefix_over_a_shorter():
     m = StatusMap({"x": {"inactive": ["Inactive*"], "merged": ["Inactive - Amalgamated*"], "active": ["Inactive - ok"]}},
                   VOCABULARY)

@@ -387,7 +387,10 @@ sources:
   nz-charities:                # lc_ingest.bulk_batch12 builds one of these from the deregistration date when the
                                # service gives no status field (an assumption until the first trial run)
     active: [Registered]
-    inactive: [Deregistered]   # as gb-ccew: a deregistered charity may still exist, no longer as a charity
+    # as gb-ccew: a deregistered or removed charity may still exist, no longer as a charity. "Removed" is the
+    # service's own word for some charities taken off the register (the first trial measured 250); like
+    # Deregistered it says nothing about whether the entity itself was dissolved.
+    inactive: [Deregistered, Removed]
 
   gb-govuk-orgs:               # GOV.UK's govuk_status, and "closed: <govuk_closed_status>" for a closed body
     active: [live, exempt, transitioning, joining]
