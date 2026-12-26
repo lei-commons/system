@@ -11,6 +11,15 @@ the owner's approval. That publication alone goes through past the guard, and
 the run records a ``mapping-upgrade`` decision. Any other source or
 publication still trips.
 
+``max_anomalous_pct`` (owner, 2026-12-26): a run whose anomalous records (lc_ingest.repair: records that can't
+be published even after every field fix) are more than this share of its records is held the same way, keeping
+the source's last good data; the same share gates a trial's promotion (lc_core.trial_checks).
+
+``anomalies_in_production`` (owner, 2026-12-26: production data doesn't change until the owner has studied the
+impact): ``measure``, the default, runs every check and field fix on production runs but publishes records exactly
+as before, logs and ledgers what would have been done, and never holds a run; ``enforce`` applies them. Trials
+always enforce (their data is never published).
+
 Every setting is required and checked: a missing, unknown or out-of-range value
 raises ConfigError, so a job stops before it writes anything rather than guess.
 """
@@ -25,7 +34,9 @@ from pathlib import Path
 import yaml
 
 DEFAULT_PATH = Path(__file__).resolve().parents[3] / "config" / "sources.yaml"
-SETTINGS = {"max_fraction", "minimum", "mapping_upgrades"}
+SETTINGS = {"max_fraction", "minimum", "mapping_upgrades", "max_anomalous_pct", "anomalies_in_production"}
+DEFAULT_MAX_ANOMALOUS_PCT = 30.0
+MEASURE, ENFORCE = "measure", "enforce"
 UPGRADE_FIELDS = ("source", "publish", "reason", "approved_by", "approved_on")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -48,6 +59,8 @@ class GuardSettings:
     max_fraction: float
     minimum: int
     mapping_upgrades: tuple = ()
+    max_anomalous_pct: float = DEFAULT_MAX_ANOMALOUS_PCT
+    anomalies_in_production: str = MEASURE
 
     def upgrade_for(self, source: str, publish: str) -> MappingUpgrade | None:
         """The owner-approved upgrade for exactly this source and publication, if there is one."""
@@ -103,7 +116,13 @@ def parse(data) -> GuardSettings:
     keys = [(u.source, u.publish) for u in parsed]
     if len(set(keys)) != len(keys):
         raise ConfigError("volume_guard.mapping_upgrades: a source and publication are listed twice")
-    return GuardSettings(float(fraction), minimum, parsed)
+    anomalous = section.get("max_anomalous_pct", DEFAULT_MAX_ANOMALOUS_PCT)
+    if isinstance(anomalous, bool) or not isinstance(anomalous, (int, float)) or not 0 <= anomalous <= 100:
+        raise ConfigError("volume_guard.max_anomalous_pct: must be a number from 0 to 100")
+    mode = section.get("anomalies_in_production", MEASURE)
+    if mode not in (MEASURE, ENFORCE):
+        raise ConfigError("volume_guard.anomalies_in_production: must be measure or enforce")
+    return GuardSettings(float(fraction), minimum, parsed, float(anomalous), mode)
 
 
 def load(path=None) -> GuardSettings:

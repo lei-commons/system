@@ -1,25 +1,32 @@
 """How good a source's data is: measured on every record a trial run maps (owner, 2026-11-22).
 
 A source on trial (config/sources.yaml pipeline stage) runs into its own store and stays out of the snapshot
-until the owner promotes it. Each trial run measures what it mapped and reports it twice:
-- the ``quality`` event, counts and register vocabulary only (status words, legal forms), because the
-  system's logs are public: how many records, how full each field is, the status words and whether
-  config/status.yaml maps them, the shapes of registration numbers, duplicates, implausible dates and names,
-  anything that looks like contact details, and why rows were skipped;
-- ``trial-report.json`` beside the store (private, for the admin page): the same, plus a small sample of
-  records to read.
+until it is promoted. Each trial run measures what it mapped and screens every record exactly as production does
+(lc_ingest.repair; owner, 2026-12-26), and reports it three ways:
+- the ``quality`` event: how many records, how full each field is, the status words and whether config/status.yaml
+  maps them, legal forms, the shapes of registration numbers, why rows were skipped, and per anomaly kind how many
+  records showed it and what the screen did (fields repaired or withheld, records anomalous), with the anomalous
+  share and up to 3 examples per kind. The system's logs are no longer read in public (the status report runs from
+  the private status repository), but the event still holds counts, register vocabulary and those few examples
+  only: an example has the directory ID, the register number, the field and the rule, and the offending value only
+  for a date or a name shape (cut to 60 characters); never a contact-like value, never an address;
+- ``trial-report.json`` beside the store (private, for the admin page and the daily check-in): the same, a small
+  sample of records to read, and ``anomalyFirstSeen``, the day each kind first appeared, carried from run to run
+  (lc_ingest.anomaly_ledger), for the fix window (lc_core.trial_checks);
+- the anomaly ledger (lc_ingest.anomaly_ledger): every trace, for the fixer and the owner.
 
-A source is ready for production when its records look right in the sample, the fields the register is known
-for are filled, the status words are all mapped, and the anomaly counts are explained or near zero.
+The anomalies are counted on each record as the source gave it, before any fix. The promotion checklist is in
+docs/source-trials.md; its automatic part is lc_core.trial_checks.
 """
 
 from __future__ import annotations
 
-import hashlib
 import random
 import re
 from collections import Counter
 from datetime import date
+
+from .repair import Screen
 
 FIELDS = ("legalName", "otherNames", "legalForm", "legalJurisdiction", "registrationNumber", "legalStatus",
           "incorporationDate", "dissolutionDate", "industryCodes", "website", "lei")
@@ -27,33 +34,13 @@ ADDRESS_FIELDS = ("addressLines", "city", "region", "postalCode", "country")
 TOP = 20
 DISTINCT_CAP = 2000          # vocabularies (status words, forms) beyond this are counted as "(other)"
 SAMPLE = 25
-EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[a-z]{2,}", re.I)
-PHONE = re.compile(r"(?:\+|\b00)\d[\d ()-]{7,}\d|\b0\d{2,4}[ -]?\d{3,4}[ -]?\d{3,4}\b")
-ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-DATE_FIELDS = ("incorporationDate", "dissolutionDate")
-# Every anomaly kind ``add`` can count. The check-in's tolerances (config/cycle.yaml checkin.trials) name these
-# exact strings, and a test holds them to this list, so a renamed kind can't silently stop matching.
-KINDS = ("contact-like value (email or phone)", "name shorter than 2 characters", "name longer than 250 characters",
-         "name without letters", "name with undecodable characters (wrong encoding?)", "name holding a web address",
-         "same name, country and postcode as an earlier record", "directory ID repeated in the file",
-         *(f"{field} {what}" for field in DATE_FIELDS for what in ("not a date", "in the future", "before 1600")),
-         "dissolved before incorporated")
+EXAMPLES = 3                 # per kind, in the event and the check-in's row
+EXAMPLE_FIELDS = ("directoryId", "registrationNumber", "field", "action", "rule", "value")
 
 
 def _shape(number: str) -> str:
     """A registration number's shape: digits as 9, letters as A, the rest kept ("12-3456" is 99-9999)."""
     return re.sub(r"[A-Za-z]", "A", re.sub(r"\d", "9", number))[:24]
-
-
-def _strings(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for v in value.values():
-            yield from _strings(v)
-    elif isinstance(value, (list, tuple)):
-        for v in value:
-            yield from _strings(v)
 
 
 def _bump(counter: Counter, key) -> None:
@@ -69,20 +56,23 @@ def _pct(part: int, whole: int) -> float:
 
 
 class Quality:
-    """Feed it every mapped record (``add``); ``summary`` for the log, ``report`` for the store."""
+    """Feed it every mapped record (``add``); ``summary`` for the log, ``report`` for the store. ``screen``
+    (lc_ingest.repair.Screen) is made for the whole run unless given; the runner points its sink at the ledger."""
 
-    def __init__(self, source: str, statuses=None, today: date = None, seed: int = 0):
+    def __init__(self, source: str, statuses=None, today: date = None, seed: int = 0, screen: Screen = None):
         self.source, self.statuses, self.today = source, statuses, today or date.today()
+        self.screen = screen or Screen(self.today, scope="run")
         self.records = 0
         self.fill, self.address = Counter(), Counter()
         self.status_words, self.forms, self.countries, self.shapes = Counter(), Counter(), Counter(), Counter()
         self.anomalies = Counter()
         self.unmapped = 0
-        self._names, self._ids = set(), set()
         self._rng = random.Random(seed)
         self.sample = []
 
-    def add(self, record: dict) -> None:
+    def add(self, record: dict):
+        """Measure one record as mapped and screen it; returns the record as it would be published, or None if it
+        is anomalous."""
         self.records += 1
         n = self.records
         for field in FIELDS:
@@ -92,8 +82,6 @@ class Quality:
         for field in ADDRESS_FIELDS:
             if address.get(field):
                 self.address[field] += 1
-        self._names_and_ids(record, address)
-        self._dates(record)
         word = record.get("legalStatus")
         _bump(self.status_words, word if word else "(none)")
         if self.statuses is not None and word and not self.statuses.category(self.source, word)[1]:
@@ -103,10 +91,9 @@ class Quality:
         _bump(self.countries, address.get("country") or "(none)")
         if record.get("registrationNumber"):
             _bump(self.shapes, _shape(str(record["registrationNumber"])))
-        if any(EMAIL.search(s) or PHONE.search(s) for s in _strings({k: v for k, v in record.items()
-                                                                      if k not in ("registrationNumber", "directoryId",
-                                                                                   "lei", "industryCodes")})):
-            self.anomalies["contact-like value (email or phone)"] += 1
+        kept = self.screen.record(self.screen.fields(record))
+        for kind in self.screen.found:
+            self.anomalies[kind] += 1
         # Reservoir sample: every record equally likely, the same records for the same input.
         if len(self.sample) < SAMPLE:
             self.sample.append(record)
@@ -114,60 +101,15 @@ class Quality:
             j = self._rng.randrange(n)
             if j < SAMPLE:
                 self.sample[j] = record
-
-    def _names_and_ids(self, record: dict, address: dict) -> None:
-        name = " ".join(str(record.get("legalName") or "").split())
-        if len(name) < 2:
-            self.anomalies["name shorter than 2 characters"] += 1
-        if len(name) > 250:
-            self.anomalies["name longer than 250 characters"] += 1
-        if name and not any(c.isalpha() for c in name):
-            self.anomalies["name without letters"] += 1
-        if "\ufffd" in name:
-            self.anomalies["name with undecodable characters (wrong encoding?)"] += 1
-        if re.search(r"https?://|www\.", name, re.I):
-            self.anomalies["name holding a web address"] += 1
-        key = hashlib.blake2b(f"{name.casefold()}|{address.get('country', '')}|{address.get('postalCode', '')}".encode(),
-                              digest_size=8).digest()
-        if key in self._names:
-            self.anomalies["same name, country and postcode as an earlier record"] += 1
-        else:
-            self._names.add(key)
-        directory_id = record.get("directoryId")
-        if directory_id in self._ids:
-            self.anomalies["directory ID repeated in the file"] += 1
-        else:
-            self._ids.add(directory_id)
-
-    def _dates(self, record: dict) -> None:
-        found = {}
-        for field in DATE_FIELDS:
-            value = record.get(field)
-            if not value:
-                continue
-            if not ISO_DATE.fullmatch(str(value)):
-                self.anomalies[f"{field} not a date"] += 1
-                continue
-            try:
-                day = date.fromisoformat(value)
-            except ValueError:
-                self.anomalies[f"{field} not a date"] += 1
-                continue
-            if day > self.today:
-                self.anomalies[f"{field} in the future"] += 1
-            if day.year < 1600:
-                self.anomalies[f"{field} before 1600"] += 1
-            found[field] = day
-        if len(found) == 2 and found["dissolutionDate"] < found["incorporationDate"]:
-            self.anomalies["dissolved before incorporated"] += 1
+        return kept
 
     def summary(self, counts=None) -> dict:
-        """Counts and register vocabulary only: safe for the public log."""
+        """Counts, register vocabulary and a few examples per kind: what the ``quality`` event carries."""
         n = self.records
-        skipped = {k.split(": ", 1)[1]: v for k, v in (counts or {}).items() if k.startswith("skipped: ")}
+        screened = self.screen.summary()
         return {
             "records": n,
-            "skipped": skipped,
+            "skipped": {k.split(": ", 1)[1]: v for k, v in (counts or {}).items() if k.startswith("skipped: ")},
             "fill": {f: _pct(self.fill[f], n) for f in FIELDS if self.fill[f]},
             "addressFill": {f: _pct(self.address[f], n) for f in ADDRESS_FIELDS if self.address[f]},
             "statusWords": self.status_words.most_common(TOP),
@@ -177,9 +119,18 @@ class Quality:
             "numberShapes": self.shapes.most_common(5),
             "mainShapeShare": _pct(self.shapes.most_common(1)[0][1], sum(self.shapes.values())) if self.shapes else 0.0,
             "anomalies": dict(self.anomalies.most_common()),
+            "actions": screened["actions"],
+            "passed": screened["passed"],
+            "withheldFields": screened["withheldFields"],
+            "anomalousRecords": screened["anomalousRecords"],
+            "anomalousPct": round(100.0 * screened["anomalousRecords"] / n, 3) if n else 0.0,
+            "examples": {kind: [{k: e[k] for k in EXAMPLE_FIELDS if k in e} for e in found[:EXAMPLES]]
+                         for kind, found in sorted(self.screen.examples.items())},
         }
 
-    def report(self, counts=None, publish: str = "") -> dict:
-        """The summary and a sample of records, for the admin page (private)."""
+    def report(self, counts=None, publish: str = "", first_seen: dict = None) -> dict:
+        """The summary, each kind's first day and a sample of records, for the admin page (private)."""
         return {"source": self.source, "publish": publish, "at": self.today.isoformat(), **self.summary(counts),
+                "anomalyFirstSeen": first_seen if first_seen is not None
+                else {kind: self.today.isoformat() for kind in sorted(self.anomalies)},
                 "sample": self.sample}

@@ -66,6 +66,15 @@ class GcsStore:
     def write_json(self, name: str, data) -> None:
         self._blob(name).upload_from_string(json.dumps(data, indent=2, sort_keys=True), content_type="application/json")
 
+    def read_text(self, name: str):
+        """A text file kept beside the store (the anomaly ledger), or None."""
+        blob = self._blob(name)
+        return blob.download_as_bytes().decode("utf-8") if blob.exists() else None
+
+    def write_file(self, name: str, path: str, content_type: str) -> None:
+        """Upload a local file beside the store (the anomaly ledger)."""
+        self._blob(name).upload_from_filename(path, content_type=content_type)
+
     def read_shard(self, n: int) -> dict:
         blob = self._blob(f"records/{n:03d}.jsonl.gz")
         if self._stale or not blob.exists():

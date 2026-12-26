@@ -28,7 +28,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from lc_core import cycle as cycle_config
-from lc_core import issues
+from lc_core import guard, issues, trial_checks
 from lc_core.decisions import Recorder, log_bucket_name
 
 from checkin import evidence, observe, report
@@ -41,7 +41,7 @@ JOB_EVENTS = ("done", "already-done", "failed", "held", "source-unavailable", "b
               "built", "timings", "log-sealed", "log-unsealed", "dedi-published", "dedi-failed", "loaded",
               "incremental-failed", "dedi-check-ok", "dedi-check-failed", "fallback-used", "busy", "halted",
               "recovery-started", "recovery-not-started", "checkin-cycle", "denied", "web-claims-run",
-              "waiting-for-credential", "waiting-for-credential-access", "waiting-for-gateway")
+              "waiting-for-credential", "waiting-for-credential-access", "waiting-for-gateway", "anomalies")
 WORKFLOW_EVENTS = ("source-failed", "trial-failed", "source-recovered-by-browser", "browser-fallback-failed",
                    "dedi-check-failed", "web-claims-failed", "checkin-failed")
 # Only these fields of an event are kept: counts, states, names and error types, never a message.
@@ -50,6 +50,7 @@ KEEP = ("event", "source", "publish", "job", "round", "records", "total", "new_r
         "seconds", "day", "events", "days", "quality", "total_s", "outcome", "repaired", "notStarted", "execution",
         "recovery", "reason", "stage",  # reason: the gateway's conduct rule or our own wording, never a page's text
         "rule", "auto", "since", "until",  # a denial's conduct rule; an automatic hold (lc_core.issues)
+        "anomalousRecords", "anomalousPct", "withheldFields", "passed", "newKinds", "kinds",  # a run's anomalies (lc_ingest.repair)
         # the web-claims pilot's run: counts, and its last errors as type and status (web_claims ModelError.loggable)
         "modelCalls", "modelErrors", "fetchErrors", "stoppedBy", "lastErrorModel", "lastErrorFetch", "lastErrorDenied")
 
@@ -445,7 +446,9 @@ def main(argv=None) -> int:
     args = parse(argv)
     s = cycle_config.load()
     settings = {**s["checkin"], "timeouts": s["timeout_minutes"], "dedi_check_utc": s["dedi_check_utc"],
-                "issues": issues.load()}
+                "issues": issues.load(),
+                # the trial gate's max_anomalous_pct is the volume guard's (config/sources.yaml)
+                "trials": trial_checks.with_guard(s["checkin"]["trials"], guard.load())}
     if not settings["enabled"]:
         log({"event": "checkin-disabled"})
         return 0

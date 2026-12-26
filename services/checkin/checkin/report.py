@@ -19,11 +19,14 @@ from lc_core.validity import counted as counted_days
 from lc_core.validity import not_counted
 
 IST = timezone(timedelta(hours=5, minutes=30))
-# What a trial's row may carry from its quality summary (lc_ingest.quality): counts and register vocabulary only,
-# never the report's sample of records.
-PASSED_THROUGH = ("fill", "addressFill", "skipped", "statusWords", "legalForms", "numberShapes")
-TRIAL_KEYS = ("records", "statusUnmapped", "mainShapeShare", "anomalies") + PASSED_THROUGH
-KINDS_NAMED = 3  # a "not ready" line names at most this many anomaly kinds over their tolerance
+# What a trial's row may carry from its quality summary (lc_ingest.quality): counts, register vocabulary and the
+# few examples per kind (inside anomalyKinds, with lc_ingest.repair's value rules); never the report's sample.
+PASSED_THROUGH = ("fill", "addressFill", "skipped", "statusWords", "legalForms", "numberShapes", "passed", "withheldFields")
+TRIAL_KEYS = ("records", "statusUnmapped", "mainShapeShare", "anomalies", "anomalyFirstSeen", "examples", "actions",
+              "anomalousRecords", "anomalousPct") + PASSED_THROUGH
+# A production run's anomaly event (lc_ingest.runner): kept whole on the source's row
+ANOMALY_KEYS = ("mode", "records", "anomalousRecords", "anomalousPct", "withheldFields", "passed", "newKinds", "kinds")
+KINDS_NAMED = 3  # a "not ready" line names at most this many anomaly kinds still in their fix window
 OK, ATTENTION, FAILED = "ok", "attention", "failed"
 LABEL_MAX = 900  # each emailed line stays under the log-based alert's label limit
 OUTSIDE = ("refused", "unavailable")  # the source's doing, not ours (owner decision 2026-11-18)
@@ -97,9 +100,20 @@ def source_outcomes(facts: dict) -> list:
             row.update(state="recovered", error=(fail or {}).get("error") or "an earlier try failed")
         else:
             row["state"] = "ok"
+        found = _last(events, "anomalies")
+        if found:
+            # What the screen found (lc_ingest.repair). In measure mode (config/sources.yaml volume_guard.
+            # anomalies_in_production) it is what would have been done: "measured, not applied".
+            row["anomalies"] = {k: found[k] for k in ANOMALY_KEYS if k in found}
+            row["anomalies"]["applied"] = found.get("mode") == "enforce"
+            if not row["anomalies"]["applied"]:
+                row["anomalies"]["label"] = "measured, not applied"
         for flag in ("held", "gleif-rekeyed", "mapping-upgrade", "bad-download", "download-failed"):
             if _last(events, flag):
                 row.setdefault("flags", []).append(flag)
+        held = _last(events, "held")
+        if held and held.get("anomalousPct") is not None:
+            row["heldAnomalousPct"] = held["anomalousPct"]  # enforce mode: too many anomalous records, data kept
         rows.append(row)
     return rows
 
@@ -114,11 +128,12 @@ def trial_quality(t: dict) -> dict:
 
 def trial_outcomes(facts: dict, settings: dict = None) -> list:
     """Each trial: measured, failed or invalid, and whether the automatic part of the promotion checklist passes
-    (docs/source-trials.md; lc_core.trial_checks: enough records, every status word mapped, every anomaly kind
-    within its tolerance in config/cycle.yaml checkin.trials, one main number shape). A measured trial's row also
-    carries its fill rates, skip reasons, status words, legal forms and number shapes, so the daily fixer judges
-    the rest of the checklist (a plausible count, the fields filled) from the report."""
-    trial_settings = (settings or {}).get("trials") or trial_checks.settings(None)
+    (docs/source-trials.md; lc_core.trial_checks with config/cycle.yaml checkin.trials: enough records, every
+    status word mapped, one main number shape, at most max_anomalous_pct anomalous records, and no anomaly kind
+    still inside its fix window). A measured trial's row also carries each kind's count, share, reason, action,
+    first day, window day and examples, the withheld fields, and the fill rates, skip reasons, status words, legal
+    forms and number shapes, so the daily fixer judges the rest of the checklist from the report."""
+    trial_settings = {**trial_checks.DEFAULTS, **((settings or {}).get("trials") or {})}
     rows = []
     for t in facts.get("trials", []):
         row = {"id": t["id"], "job": t["job"]}
@@ -134,12 +149,14 @@ def trial_outcomes(facts: dict, settings: dict = None) -> list:
             row.update(state="failed", error=t.get("error") or "unknown", failedDays=len(counted_days(validity)),
                        oursDays=len(not_counted(validity)), failure=t.get("failure") or {})
         elif quality.get("records") is not None:
-            judged = trial_checks.judge(quality, trial_settings)
+            judged = trial_checks.judge(quality, trial_settings, today=facts.get("day"))
             row.update(state="measured", records=quality.get("records"), unmapped=quality.get("statusUnmapped"),
                        anomalies=sum((quality.get("anomalies") or {}).values()),  # the total, kept for older readers
                        anomalyKinds=judged["anomalyKinds"], mainShapeShare=quality.get("mainShapeShare"),
-                       checks=judged["checks"], ready=judged["ready"], new=bool(t.get("quality")),
-                       **{k: quality[k] for k in PASSED_THROUGH if k in quality})
+                       anomalousPct=judged["anomalousPct"], anomalousRecords=judged["anomalousRecords"],
+                       touchedPct=judged["touchedPct"],
+                       likelyMappingBug=judged["likelyMappingBug"], checks=judged["checks"], ready=judged["ready"],
+                       new=bool(t.get("quality")), **{k: quality[k] for k in PASSED_THROUGH if k in quality})
         else:
             row["state"] = "waiting"
             if t.get("waitingFor"):
@@ -148,18 +165,31 @@ def trial_outcomes(facts: dict, settings: dict = None) -> list:
     return rows
 
 
-def not_ready(t: dict) -> str:
-    """The failed checks of a measured trial, short: 'enoughRecords, anomalies: dissolved before incorporated 0.4%
-    (allowed 0.1%)'. The anomalies come last, naming at most KINDS_NAMED kinds over their tolerance (the largest
-    first), then 'and N more'."""
-    parts = [check for check, ok in t["checks"].items() if not ok and check != "anomalies"]
-    if not t["checks"].get("anomalies", True):
-        over = [(k, v) for k, v in (t.get("anomalyKinds") or {}).items() if v.get("over")]
-        named = [f"{k} {trial_checks.share(v.get('pct'))} (allowed {trial_checks.share(v.get('tolerancePct'))})"
-                 for k, v in over[:KINDS_NAMED]]
-        more = f" and {len(over) - KINDS_NAMED} more" if len(over) > KINDS_NAMED else ""
-        parts.append("anomalies: " + ", ".join(named) + more if named else "anomalies")
+def not_ready(t: dict, trial_settings: dict) -> str:
+    """The failed checks of a measured trial, short: 'enoughRecords, anomalous 34% (max 30%), dissolved before
+    incorporated 0.4%, fix day 2 of 3'. The kinds still in their fix window come last, at most KINDS_NAMED (the
+    largest first), then 'and N more'."""
+    parts = []
+    for check, ok in t["checks"].items():
+        if ok or check == "fixWindow":
+            continue
+        parts.append(f"anomalous {trial_checks.share(t.get('anomalousPct'))} (max {trial_checks.share(trial_settings['max_anomalous_pct'])})"
+                     if check == "anomalous" and t.get("anomalousPct") is not None else check)
+    waiting = [(k, v) for k, v in (t.get("anomalyKinds") or {}).items() if v.get("inWindow")]
+    window = trial_settings["fix_window_days"]
+    parts += [f"{k} {trial_checks.share(v.get('pct'))}, fix day {v.get('windowDay') or '?'} of {window}"
+              for k, v in waiting[:KINDS_NAMED]]
+    if len(waiting) > KINDS_NAMED:
+        parts[-1] += f" and {len(waiting) - KINDS_NAMED} more"
     return ", ".join(parts)
+
+
+def mapping_bug(t: dict, trial_settings: dict) -> str:
+    """', likely a mapping bug (2.5% fixed, withheld or anomalous, over 1%)' when the screen touched too much."""
+    if not t.get("likelyMappingBug"):
+        return ""
+    return (f", likely a mapping bug ({trial_checks.share(t.get('touchedPct'))} fixed, withheld or anomalous, over "
+            f"{trial_checks.share(trial_settings['fixer_issue_pct'])})")
 
 
 def github_outcomes(facts: dict, settings: dict) -> list:
@@ -232,6 +262,7 @@ def judge(facts: dict, settings: dict) -> dict:
     github = github_outcomes(facts, settings)
     issues, recovered, needs, actions = [], [], [], []
     verdict = OK
+    trial_settings = {**trial_checks.DEFAULTS, **(settings.get("trials") or {})}
 
     def flag(level, text, into=issues):
         nonlocal verdict
@@ -269,14 +300,25 @@ def judge(facts: dict, settings: dict) -> dict:
         elif s["state"] == "recovered":
             recovered.append(f"{s['label']}: {s.get('error')} on the first try, fine on try {s['tries']}")
         for f in s.get("flags", []):
-            if f in ("held", "mapping-upgrade"):
+            if f == "held" and s.get("heldAnomalousPct") is not None:
+                flag(ATTENTION, f"{s['label']}: held, {trial_checks.share(s['heldAnomalousPct'])} anomalous records "
+                                f"(over {trial_checks.share(trial_settings['max_anomalous_pct'])}): the last good data is "
+                                "kept; for the fixer and the owner")
+            elif f in ("held", "mapping-upgrade"):
                 flag(ATTENTION, f"{s['label']}: {f}")
+        found = s.get("anomalies") or {}
+        if found.get("newKinds"):
+            # a new anomaly kind in production: traced in the ledger; the fixer traces its cause
+            flag(ATTENTION, f"{s['label']}: new anomaly kind(s) {', '.join(found['newKinds'][:KINDS_NAMED])}"
+                            + (f" and {len(found['newKinds']) - KINDS_NAMED} more" if len(found["newKinds"]) > KINDS_NAMED else "")
+                            + (" (measured, not applied)" if not found.get("applied") else "") + ": for the fixer to trace")
     for t in trials:
         if t["state"] == "measured" and t.get("new") and t.get("ready"):
-            needs.append(f"trial {t['id']} passes the automatic checks ({_n(t['records'])} records): the fixer reviews its "
-                         "fill rates, vocabulary and skips and opens the promotion PR")
+            needs.append(f"trial {t['id']} ready ({_n(t['records'])} records, {trial_checks.share(t.get('anomalousPct'))} "
+                         f"anomalous): the fixer opens the promotion PR" + mapping_bug(t, trial_settings))
         elif t["state"] == "measured" and t.get("new"):
-            needs.append(f"trial {t['id']} measured {_n(t['records'])} records; not ready: " + not_ready(t))
+            needs.append(f"trial {t['id']} measured {_n(t['records'])} records; not ready: " + not_ready(t, trial_settings)
+                         + mapping_bug(t, trial_settings))
         elif t["state"] == "failed":
             # Days of our own faults never count towards the invalid mark (lc_core.validity; owner, 2026-12-25).
             ours = f"; {t['oursDays']} day(s) of our own faults not counted" if t.get("oursDays") else ""
@@ -353,7 +395,12 @@ def summary(facts: dict, judged: dict) -> dict:
     added = sum(s.get("new", 0) for s in judged["sources"])
     if added:
         sources += f"; {_n(added)} new records"
-    trials = "; ".join(f"{t['id']} {t['state']}" + (f" {_n(t['records'])}" if t.get("records") is not None else "")
+    for applied, label in ((True, "anomalous records not published"), (False, "anomalous records measured, not applied")):
+        count = sum((s.get("anomalies") or {}).get("anomalousRecords") or 0 for s in judged["sources"]
+                    if (s.get("anomalies") or {}).get("applied") is applied)
+        if count:
+            sources += f"; {_n(count)} {label}"
+    trials ="; ".join(f"{t['id']} {t['state']}" + (f" {_n(t['records'])}" if t.get("records") is not None else "")
                        + (" (checks pass)" if t.get("ready") else "") for t in judged["trials"]) or "none"
     github = "; ".join(f"{g['repo'].split('/', 1)[1]} {g['workflow']} {g['state']}" + (f" ({g['detail']})" if g.get("detail") else "")
                        for g in judged["github"]) or "none expected"

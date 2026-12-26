@@ -1,105 +1,118 @@
-"""A trial's anomalies judged per kind against config/cycle.yaml checkin.trials (owner, 2026-12-26), and the counts
-the daily fixer reads from the check-in's report."""
+"""A trial's gate and a production source's anomalies in the check-in's report (owner, 2026-12-26): fix window,
+at most max_anomalous_pct anomalous records, every kind traced with its reason; production measured, not applied."""
 
 import json
 
-import pytest
-from lc_core import cycle, trial_checks
+from lc_core import cycle, guard, trial_checks
+from lc_core.trial_checks import ANOMALOUS, REPAIRED, WITHHELD
 
 from checkin import report
 from test_checkin import GOOD_JOBS, FakeCloud, entry, go
 
-TRIALS = {"min_records": 100, "anomaly_tolerance_pct": {
-    "same name, country and postcode as an earlier record": 1.0, "dissolved before incorporated": 0.1,
-    "name shorter than 2 characters": 0.01, "name without letters": 0.01, "incorporationDate in the future": 0.1}}
-Q = {"records": 100_000, "statusUnmapped": 0, "mainShapeShare": 99.0, "anomalies": {},
+TRIALS = {"min_records": 100, "fix_window_days": 3, "fixer_issue_pct": 1.0, "max_anomalous_pct": 30.0}
+DAY = "2026-11-29"  # test_checkin's day
+Q = {"records": 100_000, "statusUnmapped": 0, "mainShapeShare": 99.0, "anomalies": {}, "actions": {},
+     "anomalousRecords": 0, "anomalousPct": 0.0, "withheldFields": {}, "passed": {"distinct numbers": 40},
      "fill": {"legalName": 100.0, "incorporationDate": 87.5}, "addressFill": {"postalCode": 64.2},
      "skipped": {"no name": 12}, "statusWords": [["Active", 90000], ["Dissolved", 10000]],
      "legalForms": [["Private Limited", 70000]], "numberShapes": [["99999999", 99000]], "countries": [["GB", 100000]]}
+DISSOLVED = "dissolved before incorporated"
 
 
-def row(quality, settings=TRIALS, **trial):
-    facts = {"trials": [{"id": "x-reg", "job": "ingest-x", "quality": {"event": "quality", "quality": quality}, **trial}]}
+def with_kind(kind, count, action, first, q=Q, **more):
+    return {**q, "anomalies": {**q["anomalies"], kind: count}, "actions": {**q["actions"], kind: {action: count}},
+            "anomalyFirstSeen": {**(q.get("anomalyFirstSeen") or {}), kind: first},
+            "examples": {kind: [{"directoryId": "LE1", "registrationNumber": "12", "field": "dissolutionDate",
+                                 "action": action, "rule": "r", "value": "1990-01-01 (incorporated 2000-01-01)"}]}, **more}
+
+
+def row(quality, settings=TRIALS, day=DAY, **trial):
+    facts = {"day": day, "trials": [{"id": "x-reg", "job": "ingest-x", "quality": {"event": "quality", "quality": quality}, **trial}]}
     return report.trial_outcomes(facts, {"trials": settings})[0]
 
 
-def test_each_kind_is_judged_against_its_own_tolerance():
-    within = row({**Q, "anomalies": {"same name, country and postcode as an earlier record": 900,  # 0.9% of 1%
-                                     "dissolved before incorporated": 100}})                          # 0.1% of 0.1%
-    assert within["ready"] and within["checks"]["anomalies"]
-    assert within["anomalies"] == 1000  # the total stays, for older readers
-    assert within["anomalyKinds"]["dissolved before incorporated"] == {"count": 100, "pct": 0.1, "tolerancePct": 0.1,
-                                                                       "over": False}
-    over = row({**Q, "anomalies": {"dissolved before incorporated": 400, "same name, country and postcode as an earlier record": 900}})
-    assert not over["ready"] and not over["checks"]["anomalies"]
-    assert over["anomalyKinds"]["dissolved before incorporated"]["over"] is True
-    assert over["anomalyKinds"]["same name, country and postcode as an earlier record"]["over"] is False
+def test_a_kind_inside_its_fix_window_holds_the_trial_and_passes_after_it():
+    q = with_kind(DISSOLVED, 400, WITHHELD, "2026-11-28")
+    inside = row(q)
+    k = inside["anomalyKinds"][DISSOLVED]
+    assert k["windowDay"] == 2 and k["inWindow"] and k["action"] == WITHHELD and k["reason"] == trial_checks.REASONS[DISSOLVED]
+    assert not inside["ready"] and inside["checks"]["fixWindow"] is False
+    after = row(with_kind(DISSOLVED, 400, WITHHELD, "2026-11-26"))  # day 4 of 3: the fixer had its window
+    assert after["anomalyKinds"][DISSOLVED]["windowDay"] == 4 and after["ready"]
+    unknown = row(with_kind(DISSOLVED, 400, WITHHELD, None))  # an older report: the first day isn't known yet
+    assert unknown["anomalyKinds"][DISSOLVED]["inWindow"] and not unknown["ready"]
 
 
-def test_unlisted_and_hard_zero_kinds_allow_none():
-    for kind in ("contact-like value (email or phone)", "directory ID repeated in the file",
-                 "name with undecodable characters (wrong encoding?)", "name holding a web address"):
-        r = row({**Q, "anomalies": {kind: 1}})
-        assert r["anomalyKinds"][kind]["tolerancePct"] == 0.0 and r["anomalyKinds"][kind]["over"] is True, kind
-        assert not r["ready"]
-    # a hard-zero kind can't be given a tolerance, in code or in config
-    assert trial_checks.anomaly_kinds({"contact-like value (email or phone)": 1}, 10**6,
-                                      {"contact-like value (email or phone)": 5.0})["contact-like value (email or phone)"]["over"]
-    with pytest.raises(trial_checks.TrialChecksError):
-        trial_checks.settings({"anomaly_tolerance_pct": {"directory ID repeated in the file": 0.1}})
-    with pytest.raises(cycle.CycleConfigError):
-        cycle.checkin({"enabled": True, "watchdog_utc": "08:17", "final_after_minutes": 120, "github": [],
-                       "recovery": {"enabled": True, "max_runs_per_day": 1, "wait_minutes": 15, "latest_start_utc": "16:00"},
-                       "trials": {"anomaly_tolerance_pct": {"contact-like value (email or phone)": 1}}})
+def test_the_anomalous_share_gate_is_at_most_30_percent():
+    at = row({**Q, "anomalousRecords": 30_000, "anomalousPct": 30.0})
+    over = row({**Q, "anomalousRecords": 30_001, "anomalousPct": 30.001})
+    assert at["checks"]["anomalous"] and at["ready"]
+    assert not over["checks"]["anomalous"] and not over["ready"]
+    older = row({k: v for k, v in Q.items() if k != "anomalousPct"})  # measured before this rule: not passed
+    assert older["checks"]["anomalous"] is False
 
 
 def test_too_few_records_never_pass_on_their_own():
-    small = row({**Q, "records": 14})
-    assert small["checks"]["enoughRecords"] is False and not small["ready"]
+    assert row({**Q, "records": 14})["checks"]["enoughRecords"] is False
     assert row({**Q, "records": 100})["checks"]["enoughRecords"] is True
-    # with no settings at all: at least 100 records and no anomaly of any kind
-    default = report.trial_outcomes({"trials": [{"id": "x", "job": "j", "quality": {"quality": {**Q, "records": 99}}}]})[0]
+    default = report.trial_outcomes({"day": DAY, "trials": [{"id": "x", "job": "j", "quality": {"quality": {**Q, "records": 99}}}]})[0]
     assert default["checks"]["enoughRecords"] is False
-    strict = report.trial_outcomes({"trials": [{"id": "x", "job": "j", "quality": {"quality": {
-        **Q, "anomalies": {"same name, country and postcode as an earlier record": 1}}}}]}, {})[0]
-    assert strict["checks"]["anomalies"] is False and strict["checks"]["enoughRecords"] is True
 
 
-def test_the_row_carries_the_counts_the_fixer_reads_and_never_a_sample():
-    r = row(Q)
-    for k in ("fill", "addressFill", "skipped", "statusWords", "legalForms", "numberShapes"):
+def test_the_row_carries_what_the_fixer_reads_and_never_a_sample_or_a_contact_value():
+    r = row(with_kind(DISSOLVED, 400, WITHHELD, "2026-11-28"))
+    for k in ("fill", "addressFill", "skipped", "statusWords", "legalForms", "numberShapes", "passed", "withheldFields"):
         assert r[k] == Q[k], k
-    # the bucket's report fills in what the event lacks; its sample never comes through
-    stored = {**Q, "sample": [{"legalName": "ACME LTD", "registrationNumber": "123"}]}
-    facts = {"trials": [{"id": "x", "job": "j", "quality": {"quality": {"records": 500, "statusUnmapped": 0}},
-                         "report": stored}]}
+    assert r["anomalyKinds"][DISSOLVED]["examples"][0]["value"].startswith("1990-01-01")
+    stored = {**Q, "sample": [{"legalName": "ACME LTD", "registrationNumber": "123", "website": "a@b.org"}]}
+    facts = {"day": DAY, "trials": [{"id": "x", "job": "j", "quality": {"quality": {"records": 500, "statusUnmapped": 0}},
+                                     "report": stored}]}
     r = report.trial_outcomes(facts, {"trials": TRIALS})[0]
     assert r["records"] == 500 and r["fill"] == Q["fill"] and "sample" not in r and "countries" not in r
-    assert "ACME" not in json.dumps(r)
+    assert "ACME" not in json.dumps(r) and "a@b.org" not in json.dumps(r)
 
 
-def test_the_needs_line_names_each_kind_over_its_tolerance():
-    q = {**Q, "anomalies": {"dissolved before incorporated": 400}}
-    out, _ = go(FakeCloud(jobs=GOOD_JOBS + [entry("ingest-in-mca", {"event": "quality", "quality": q})]),
-                settings={"trials": TRIALS})
-    assert ("trial in-mca measured 100,000 records; not ready: anomalies: dissolved before incorporated 0.4% "
-            "(allowed 0.1%)") in out["needs"]
-    many = {**Q, "statusUnmapped": 3, "records": 50, "anomalies": {
-        "name without letters": 5, "name shorter than 2 characters": 4, "name holding a web address": 3,
-        "incorporationDate in the future": 2, "dissolutionDate before 1600": 1}}
-    out, _ = go(FakeCloud(jobs=GOOD_JOBS + [entry("ingest-in-mca", {"event": "quality", "quality": many})]),
-                settings={"trials": TRIALS})
-    assert ("not ready: enoughRecords, statusUnmapped, anomalies: name without letters 10% (allowed 0.01%), "
-            "name shorter than 2 characters 8% (allowed 0.01%), name holding a web address 6% (allowed 0%) and 2 more") in out["needs"]
+def test_the_needs_lines():
+    q = with_kind(DISSOLVED, 400, WITHHELD, "2026-11-28")
+    out, _ = go(FakeCloud(jobs=GOOD_JOBS + [entry("ingest-in-mca", {"event": "quality", "quality": q})]), settings={"trials": TRIALS})
+    assert "trial in-mca measured 100,000 records; not ready: dissolved before incorporated 0.4%, fix day 2 of 3" in out["needs"]
+    many = Q
+    for i, kind in enumerate(("name without letters", "name shorter than 2 characters", "name holding a web address",
+                              "incorporationDate in the future", "dissolutionDate before 1600")):
+        many = with_kind(kind, 5 - i, ANOMALOUS if kind.startswith("name") else WITHHELD, "2026-11-29", q=many)
+    many = {**many, "records": 50, "statusUnmapped": 3, "anomalousRecords": 20, "anomalousPct": 40.0}
+    out, _ = go(FakeCloud(jobs=GOOD_JOBS + [entry("ingest-in-mca", {"event": "quality", "quality": many})]), settings={"trials": TRIALS})
+    assert ("trial in-mca measured 50 records; not ready: enoughRecords, statusUnmapped, anomalous 40% (max 30%), "
+            "name without letters 10%, fix day 1 of 3, name shorter than 2 characters 8%, fix day 1 of 3, "
+            "name holding a web address 6%, fix day 1 of 3 and 2 more, "
+            "likely a mapping bug (30% fixed, withheld or anomalous, over 1%)") in out["needs"]
 
 
 def test_a_ready_trial_is_left_to_the_fixer():
-    out, seen = go(FakeCloud(jobs=GOOD_JOBS + [entry("ingest-in-mca", {"event": "quality", "quality": Q})]),
-                   settings={"trials": TRIALS})
-    assert ("trial in-mca passes the automatic checks (100,000 records): the fixer reviews its fill rates, vocabulary "
-            "and skips and opens the promotion PR") in out["needs"]
+    out, _ = go(FakeCloud(jobs=GOOD_JOBS + [entry("ingest-in-mca", {"event": "quality", "quality": Q})]), settings={"trials": TRIALS})
+    assert "trial in-mca ready (100,000 records, 0% anomalous): the fixer opens the promotion PR" in out["needs"]
     (t,) = out["details"]["trials"]
     assert t["ready"] and t["fill"] == Q["fill"] and "sample" not in t
+
+
+def test_production_anomalies_are_carried_measured_not_applied():
+    event = {"event": "anomalies", "source": "gleif", "mode": "measure", "records": 1000, "anomalousRecords": 12,
+             "anomalousPct": 1.2, "withheldFields": {"dissolutionDate": 3}, "passed": {"distinct numbers": 2},
+             "newKinds": ["name without letters"],
+             "kinds": {"name without letters": {"actions": {ANOMALOUS: 12}, "reason": "r", "firstSeen": DAY,
+                                                "examples": [{"directoryId": "LE1", "field": "legalName", "value": "1234"}]}}}
+    out, _ = go(FakeCloud(jobs=GOOD_JOBS + [entry("ingest-gleif", event)]))
+    gleif = [s for s in out["details"]["sources"] if s["id"] == "gleif"][0]
+    assert gleif["anomalies"]["label"] == "measured, not applied" and gleif["anomalies"]["applied"] is False
+    assert gleif["anomalies"]["kinds"]["name without letters"]["examples"][0]["value"] == "1234"
+    assert "GLEIF: new anomaly kind(s) name without letters (measured, not applied): for the fixer to trace" in out["issues"]
+    assert "12 anomalous records measured, not applied" in out["sources"]
+
+
+def test_a_production_run_held_for_anomalies_says_so():
+    held = {"event": "held", "publish": "k", "anomalousPct": 41.5, "reason": "x"}
+    out, _ = go(FakeCloud(jobs=GOOD_JOBS + [entry("ingest-gleif", held)]), settings={"trials": TRIALS})
+    assert "GLEIF: held, 41.5% anomalous records (over 30%): the last good data is kept" in out["issues"]
 
 
 def test_shares_read_plainly():
@@ -107,11 +120,8 @@ def test_shares_read_plainly():
         "0.4%", "0.1%", "0.013%", "<0.001%", "12.3%", "1%", "0%", "?%"]
 
 
-def test_every_configured_kind_is_one_quality_can_count():
-    """A renamed kind in lc_ingest.quality would otherwise silently stop matching its tolerance."""
-    from lc_ingest.quality import KINDS
-
-    configured = cycle.load()["checkin"]["trials"]["anomaly_tolerance_pct"]
-    assert configured and set(configured) <= set(KINDS), set(configured) - set(KINDS)
-    assert set(trial_checks.HARD_ZERO) <= set(KINDS)
-    assert cycle.load()["checkin"]["trials"]["min_records"] == 100
+def test_the_config_and_the_guard_give_the_gate_its_numbers():
+    s = trial_checks.with_guard(cycle.load()["checkin"]["trials"], guard.load())
+    assert s == {"min_records": 100, "fix_window_days": 3, "fixer_issue_pct": 1.0, "max_anomalous_pct": 30.0}
+    assert set(trial_checks.REASONS) == set(trial_checks.KINDS)
+    assert REPAIRED in trial_checks.ACTIONS

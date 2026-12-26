@@ -280,8 +280,9 @@ def test_the_entity_run_then_rekeys_every_stored_record_once():
     logs = []
     gw = FakeGateway([zipped([row(lei(1), "00000001", name="RENAMED LIMITED")])], publish="2026-11-08 08:00:00")
     assert run_entities(gw, store, gate=lambda: None, log=logs.append) == "done"
-    assert [e["event"] for e in logs] == ["done", "gleif-rekeyed"] and store.writes[-2:] == ["manifest", "marker"]
-    assert logs[1]["movedByAuthority"] == {"RA000631": 1} and logs[1]["tombstones"] == 1
+    # the run's anomaly counts (lc_ingest.repair, measured by default) come before its done event
+    assert [e["event"] for e in logs] == ["anomalies", "done", "gleif-rekeyed"] and store.writes[-2:] == ["manifest", "marker"]
+    assert logs[2]["movedByAuthority"] == {"RA000631": 1} and logs[2]["tombstones"] == 1
     records = all_records(store)
     new = mint("US", "RA000631", "5749114")
     assert records[new]["lei"] == lei(500) and tombstone.merged_into(records[old["directoryId"]]) == new
@@ -289,7 +290,7 @@ def test_the_entity_run_then_rekeys_every_stored_record_once():
     logs.clear()
     gw = FakeGateway([zipped([row(lei(2), "00000002", name="RENAMED TOO LIMITED")])], publish="2026-11-09 08:00:00")
     assert run_entities(gw, store, gate=lambda: None, log=logs.append) == "done"
-    assert [e["event"] for e in logs] == ["done"]  # the same rules: no second re-key
+    assert [e["event"] for e in logs] == ["anomalies", "done"]  # the same rules: no second re-key
 
 
 def test_no_rekey_after_a_run_that_did_not_finish():

@@ -406,22 +406,46 @@ def test_the_trials_page_shows_only_sources_on_trial_with_their_reports():
     assert trials[1]["judged"] is None
 
 
-def test_the_trials_page_judges_each_anomaly_kind_against_its_tolerance():
+SUMMARY = {"at": "2026-12-26", "mode": "enforce", "records": 10000, "anomalousRecords": 20, "anomalousPct": 0.2,
+           "withheldFields": {"dissolutionDate": 20},
+           "kinds": {"dissolved before incorporated": {"count": 20, "actions": {"withheld field": 20}, "reason": "r",
+                                                       "firstSeen": "2026-12-25", "examples": [{"directoryId": "LE1"}]}}}
+
+
+def test_the_trials_page_judges_as_the_check_in_and_shows_the_anomaly_ledger():
     class TrialReader(Reader):
         def bucket_json(self, bucket, name):
             if name == "trials/x-reg/trial-report.json":
-                return {"records": 10000, "statusUnmapped": 0, "mainShapeShare": 98.0,
-                        "anomalies": {"same name, country and postcode as an earlier record": 50,
-                                      "dissolved before incorporated": 20}}
+                return {"records": 10000, "statusUnmapped": 0, "mainShapeShare": 98.0, "anomalousPct": 0.2,
+                        "anomalies": {"dissolved before incorporated": 20},
+                        "actions": {"dissolved before incorporated": {"withheld field": 20}},
+                        "anomalyFirstSeen": {"dissolved before incorporated": "2026-12-25"}}
+            if name == "trials/x-reg/anomalies/summary.json":
+                return SUMMARY
             return super().bucket_json(bucket, name)
 
     sources = [{"id": "x-reg", "label": "X", "job": "ingest-x", "store": "x", "stage": "trial"}]
-    page = SystemView(TrialReader(), sources=sources).trials()
-    judged = page["trials"][0]["judged"]
-    kinds = judged["anomalyKinds"]
-    assert kinds["same name, country and postcode as an earlier record"]["over"] is False  # 0.5% of 1%
-    assert kinds["dissolved before incorporated"] == {"count": 20, "pct": 0.2, "tolerancePct": 0.1, "over": True}
-    assert judged["checks"]["anomalies"] is False and page["minRecords"] == 100 and page["mainShapePct"] == 95
+    clock = lambda: 1798243200.0  # 2026-12-26 UTC  # noqa: E731
+    page = SystemView(TrialReader(), clock=clock, sources=sources).trials()
+    trial = page["trials"][0]
+    kind = trial["judged"]["anomalyKinds"]["dissolved before incorporated"]
+    assert kind["windowDay"] == 2 and kind["inWindow"] and kind["action"] == "withheld field"
+    assert trial["judged"]["checks"]["fixWindow"] is False and trial["judged"]["checks"]["anomalous"] is True
+    assert trial["anomalies"] == SUMMARY and page["today"] == "2026-12-26"
+    assert page["settings"]["max_anomalous_pct"] == 30.0 and page["settings"]["fix_window_days"] == 3
+
+
+def test_the_data_sources_page_shows_production_anomalies():
+    class LedgerReader(Reader):
+        def bucket_json(self, bucket, name):
+            if name.endswith("/anomalies/summary.json"):
+                return {**SUMMARY, "mode": "measure"}
+            return super().bucket_json(bucket, name)
+
+    rows = SystemView(LedgerReader()).sources_page()["sources"]
+    production = [r for r in rows if r["stage"] == "production"]
+    assert production and all(r["anomalies"]["mode"] == "measure" for r in production)
+    assert all(r["anomalies"] is None for r in rows if r["stage"] != "production")
 
 
 def test_the_trials_page_carries_the_web_claims_pilot_report():

@@ -86,3 +86,17 @@ def test_a_mapping_upgrade_is_a_decision_in_the_log():
     assert event.decision == "approved" and event.subject == "us-ny-dos 2026-W48"
     assert "3,900,000 of 4,300,000" in event.reason and "approved by the owner on 2026-11-20" in event.reason
     assert event.refs["approved_by"] == "owner" and event.refs["changed"] == 3_900_000
+
+
+def test_anomalies_are_measured_in_production_until_the_owner_switches_to_enforce():
+    """Owner, 2026-12-26: production data doesn't change until the owner has studied the impact and re-confirmed.
+    Switching is one line in config/sources.yaml."""
+    settings = guard.load()
+    assert settings.anomalies_in_production == guard.MEASURE and settings.max_anomalous_pct == 30.0
+    assert parse(BASE).anomalies_in_production == "measure" and parse(BASE).max_anomalous_pct == 30.0
+    assert parse(with_guard(anomalies_in_production="enforce", max_anomalous_pct=12.5)) == GuardSettings(
+        0.1, 100, (MappingUpgrade(**UPGRADE),), 12.5, "enforce")
+    for bad in ({"anomalies_in_production": "on"}, {"max_anomalous_pct": 101}, {"max_anomalous_pct": -1},
+                {"max_anomalous_pct": True}):
+        with pytest.raises(ConfigError):
+            parse(with_guard(**bad))

@@ -128,8 +128,10 @@ class SystemView:
 
         r = self._reader
         out = []
-        # The automatic checks, judged as the daily check-in judges them (config/cycle.yaml checkin.trials).
-        trial_settings = ((self._cycle or {}).get("checkin") or {}).get("trials") or trial_checks.settings(None)
+        # The automatic checks, judged as the daily check-in judges them (config/cycle.yaml checkin.trials, and
+        # max_anomalous_pct from config/sources.yaml volume_guard).
+        trial_settings = trial_checks.with_guard(((self._cycle or {}).get("checkin") or {}).get("trials"), self._guard())
+        today = datetime.fromtimestamp(self._clock(), timezone.utc).date()
         decisions, _ = _try(lambda: r.bucket_json("control", "source-approvals.json") or {}, {})
         for p in self._sources:
             if p.get("stage") != "trial":
@@ -143,12 +145,12 @@ class SystemView:
                         "job": p["job"], "store": p["store"], "licence": p.get("licence"),
                         "measured": len((manifest or {}).get("processed") or []), "lastKey": (manifest or {}).get("lastKey"),
                         "health": health or None, "report": report or None, "reportError": report_error,
-                        "judged": trial_checks.judge(report, trial_settings) if report else None,
-                        "validity": validity})
+                        "judged": trial_checks.judge(report, trial_settings, today=today) if report else None,
+                        "anomalies": self._anomalies(base), "validity": validity})
         # The web-asserted facts pilot (services/web_claims): measure-only, its report beside the trials'.
         web, web_error = _try(lambda: r.bucket_json("data", "trials/web-claims/report.json"))
-        return {"trials": out, "promotion": "docs/source-trials.md", "minRecords": trial_settings["min_records"],
-                "mainShapePct": trial_checks.MAIN_SHAPE_PCT,
+        return {"trials": out, "promotion": "docs/source-trials.md", "settings": trial_settings,
+                "mainShapePct": trial_checks.MAIN_SHAPE_PCT, "today": today.isoformat(),
                 "webClaims": {"report": web or None, "reportError": web_error}}
 
     def issues(self) -> dict:
@@ -167,6 +169,19 @@ class SystemView:
         return {"day": (register or {}).get("day"), "updated": (register or {}).get("updated"), "counts": counts,
                 "open": open_, "closed": closed[:CLOSED_SHOWN], "holds": (register or {}).get("holds", {}),
                 "error": error, "design": "docs/issues.md"}
+
+    def _guard(self):
+        """The volume guard's settings (config/sources.yaml), or None if they can't be read (defaults then)."""
+        from lc_core import guard
+
+        value, _ = _try(lambda: guard.load(os.environ.get("LC_SOURCES_CONFIG") or _default_sources_path()))
+        return value
+
+    def _anomalies(self, store: str):
+        """A store's anomaly ledger summary (lc_ingest.anomaly_ledger: counts by kind and action, reasons, first days,
+        up to 10 example lines per kind, the withheld fields, the history), or None; never the whole ledger."""
+        summary, error = _try(lambda: self._reader.bucket_json("data", f"{store}/anomalies/summary.json"))
+        return {"error": error} if error else summary or None
 
     def _threshold(self) -> int:
         from lc_core.sources import invalid_after_failed_days
@@ -228,7 +243,10 @@ class SystemView:
                            "actions": actions.get(s["id"], []), "owner": s.get("owner") or {},
                            "editable": editable, "removable": editable and not remove_blocked, "removeBlocked": remove_blocked,
                            "licenceRecord": licences["sources"].get(s["id"]),
-                           "credential": self._credential(s["id"], needs.get(s["id"]), pipeline)})
+                           "credential": self._credential(s["id"], needs.get(s["id"]), pipeline),
+                           # production: what the screen found (lc_ingest.repair; measured, not applied, in measure mode)
+                           "anomalies": self._anomalies(pipeline["store"])
+                           if pipeline.get("store") and pipeline.get("stage") == "production" else None})
         counts = {k: sum(1 for x in rows if x["approval"]["status"] == k) for k in ("approved", "denied", "pending")}
         counts["invalid"] = len(invalid)
         review = sum(1 for x in rows if x["approval"]["status"] == "pending"

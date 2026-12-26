@@ -5,6 +5,7 @@
 // against the checklist in docs/source-trials.md. A source moves to production only by a pull request the
 // owner approves on the Approvals page.
 import { ADMIN_API, api, errorBox, flag, fmt, h } from "../lib.js";
+import { anomalyBox } from "./anomalies.js";
 
 const pct = (v) => (v === undefined || v === null ? "–" : `${v}%`);
 
@@ -19,32 +20,33 @@ function pairs(rows, empty) {
 }
 
 const share = (v) => (v === undefined || v === null ? "?%" : v > 0 && v < 0.001 ? "<0.001%" : `${+v.toFixed(3)}%`);
-const CONTACT = "contact-like value (email or phone)";
 
 // The checklist's automatic part (docs/source-trials.md), judged by the API as the daily check-in judges it
-// (lc_core.trial_checks; each anomaly kind against its tolerance in config/cycle.yaml checkin.trials). The
-// rest (a plausible count, the fields filled, the sample) is read from the numbers and the sample below.
+// (lc_core.trial_checks with config/cycle.yaml checkin.trials; owner, 2026-12-26: fix first, then repair field by
+// field, then leave out what can't be used). The rest (a plausible count, the fields filled, the sample) is read
+// from the numbers and the sample below.
 function checks(t, d) {
   const q = t.report || {};
-  const c = (t.judged && t.judged.checks) || {};
-  const kinds = Object.entries((t.judged && t.judged.anomalyKinds) || {});
-  const over = kinds.filter(([, v]) => v.over);
-  const total = kinds.reduce((a, [, v]) => a + v.count, 0);
-  const shown = over.slice(0, 3).map(([k, v]) => `${k} ${share(v.pct)} (allowed ${share(v.tolerancePct)})`).join("; ")
-    + (over.length > 3 ? ` and ${over.length - 3} more` : "");
+  const j = t.judged || {};
+  const c = j.checks || {};
+  const s = d.settings || {};
+  const waiting = Object.entries(j.anomalyKinds || {}).filter(([, v]) => v.inWindow);
+  const shown = waiting.slice(0, 3).map(([k, v]) => `${k} (fix day ${v.windowDay || "?"} of ${s.fix_window_days})`).join("; ")
+    + (waiting.length > 3 ? ` and ${waiting.length - 3} more` : "");
   return [
     ["A complete run with a quality report", !!t.report],
-    [`At least ${fmt(d.minRecords)} records measured (${fmt(q.records)})`, !!c.enoughRecords],
+    [`At least ${fmt(s.min_records)} records measured (${fmt(q.records)})`, !!c.enoughRecords],
     ["Every status word mapped", !!c.statusUnmapped],
-    ["No contact-like values", !!t.report && !kinds.some(([k]) => k === CONTACT)],
-    [over.length ? `Anomalies over their tolerance: ${shown}` : `Every anomaly kind within its tolerance (${fmt(total)} in all)`, !!c.anomalies],
+    [`Anomalous records, never published: ${share(j.anomalousPct)} (at most ${s.max_anomalous_pct}%)`, !!c.anomalous],
+    [waiting.length ? `Anomalies still in their fix window: ${shown}` : "No anomaly still in its fix window", !!c.fixWindow],
     [`One main shape of registration number (${pct(q.mainShapeShare)}; at least ${d.mainShapePct}%)`, !!c.oneNumberShape],
-  ];
+  ].concat(j.likelyMappingBug ? [[`Fixed, withheld or anomalous: ${share(j.touchedPct)}, over ${s.fixer_issue_pct}%: likely a mapping bug`, false]] : []);
 }
 
 function anomalyRows(t) {
   const kinds = Object.entries((t.judged && t.judged.anomalyKinds) || {});
-  return kinds.map(([k, v]) => [k, `${fmt(v.count)} · ${share(v.pct)} (allowed ${share(v.tolerancePct)})${v.over ? " ✗" : ""}`]);
+  return kinds.map(([k, v]) => [k, `${fmt(v.count)} · ${share(v.pct)} · ${v.action || "?"}`
+    + (v.inWindow ? ` · fix day ${v.windowDay || "?"}` : "")]);
 }
 
 function sampleTable(sample) {
@@ -106,11 +108,12 @@ function trialCard(t, d) {
         pairs([...Object.entries(q.fill || {}).map(([k, v]) => [k, pct(v)]),
           ...Object.entries(q.addressFill || {}).map(([k, v]) => [`address ${k}`, pct(v)])], "No fields.")),
       h("div", {}, h("div", { class: "action-label" }, "Why rows were skipped"), pairs(Object.entries(q.skipped || {}), "None."),
-        h("div", { class: "action-label" }, "Anomalies (share of records, and allowed)"), pairs(anomalyRows(t), "None.")),
+        h("div", { class: "action-label" }, "Anomalies (share of records, and what the repair does)"), pairs(anomalyRows(t), "None.")),
       h("div", {}, h("div", { class: "action-label" }, "Status words"), pairs(q.statusWords, "None."),
         h("div", { class: "action-label" }, "Registration number shapes"), pairs(q.numberShapes, "None.")),
       h("div", {}, h("div", { class: "action-label" }, "Legal forms"), pairs(q.legalForms, "None."),
         h("div", { class: "action-label" }, "Countries"), pairs(q.countries, "None."))) : null,
+    anomalyBox(t.anomalies, { days: (d.settings || {}).fix_window_days, today: d.today }),
     t.report ? h("div", {}, h("h3", {}, `Sample of ${fmt((q.sample || []).length)} records`), sampleTable(q.sample)) : null);
 }
 

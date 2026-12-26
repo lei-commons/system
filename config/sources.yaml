@@ -75,6 +75,15 @@ version: 1
 volume_guard:
   max_fraction: 0.1
   minimum: 100
+  # The most records (percent of a run's records) that may be anomalous, that is not publishable even after every
+  # field fix (lc_ingest.repair; owner, 2026-12-26). A production run over it is held and keeps the source's last
+  # good data; a trial over it isn't ready (lc_core.trial_checks). Runs smaller than ``minimum`` aren't judged.
+  max_anomalous_pct: 30
+  # measure | enforce. measure: production runs check and fix every record but publish them exactly as before,
+  # tracing what would have been withheld or found anomalous ("measured, not applied") and never holding a run.
+  # enforce: production publishes only screened records, and holds a run over max_anomalous_pct. Trials always
+  # enforce. Owner, 2026-12-26: stays measure until the owner has studied the impact report and re-confirmed.
+  anomalies_in_production: measure
   mapping_upgrades:
     - source: us-ny-dos
       publish: 2026-W48

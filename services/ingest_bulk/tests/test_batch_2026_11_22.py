@@ -181,7 +181,11 @@ def test_a_trial_only_measures_and_logs_counts_only():
     q = quality[0]["quality"]
     assert q["records"] == 3 and q["skipped"] == {"no number or name": 1}
     assert q["fill"]["legalName"] == 100.0 and q["addressFill"]["country"] == 66.7 and q["statusUnmapped"] == 0
-    assert q["anomalies"] == {"same name, country and postcode as an earlier record": 1}  # the repeated post
+    # The repeated post has its own EIN: a distinct entity, passed (lc_ingest.repair). The record abroad has
+    # neither a jurisdiction nor a country: anomalous, and traced for the fixer.
+    assert q["anomalies"] == {"required field missing": 1} and q["passed"] == {"distinct numbers": 1}
+    assert q["anomalousRecords"] == 1 and q["anomalousPct"] == 33.333
+    assert q["examples"]["required field missing"][0]["field"] == "legalJurisdiction"
     assert [tuple(x) for x in q["numberShapes"]] == [("999999999", 3)]
     assert "AMERICAN LEGION" not in repr(events)  # no names in the public log
     # Nothing but the reports is kept: no records, no changes, no copy of the file.
