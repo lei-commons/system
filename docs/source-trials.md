@@ -244,5 +244,9 @@ enforce, since their data is never published.
 In either mode, an anomaly kind that is new since the source's previous run is flagged in the check-in for the
 fixer to trace.
 
+Measure mode only sees the records each day's publications bring. To see what enforce would do to all the data
+already in production before switching, the anomaly impact replay screens every production store once, in
+isolation, and writes only a report: see [anomaly-impact.md](anomaly-impact.md).
+
 After promotion, the job's next run first deletes the trial's reports, then processes the publication into the
 source's store. The next snapshot adds those records as a normal changes day.

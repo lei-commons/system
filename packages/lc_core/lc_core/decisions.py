@@ -111,6 +111,15 @@ def _event(actor: str, record: dict) -> Event | None:
     if kind == "log-unsealed":
         return Event(actor, "sealed", "decision log", "failed", f"stopped with {record.get('error', 'an error')}",
                      refs=_refs(record))
+    if kind == "impact-done":  # lc_ingest.impact: what enforcing the anomaly rules would do; nothing was changed
+        held = record.get("wouldHold") or []
+        reason = (f"{_n(record.get('records', 0))} records of {_n(record.get('sources', 0))} production sources replayed: "
+                  f"{_n(record.get('anomalousRecords', 0))} would be anomalous ({record.get('anomalousPct', 0)}%), "
+                  f"{_n(record.get('publishedWithFieldsChanged', 0))} published with a field repaired or withheld; "
+                  f"{len(held)} source(s) would be held" + (f" ({', '.join(map(str, held))})" if held else "")
+                  + "; no store was changed")
+        return Event(actor, "measured", f"anomaly impact {record.get('at', '')}".strip(), "done", reason[:1000],
+                     refs=_refs(record))
     if kind == "failed":
         message = " ".join(str(record.get("message") or "").split())[:300]
         if record.get("refused"):

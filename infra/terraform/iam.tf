@@ -24,6 +24,9 @@ locals {
     # The status report and the scheduled network check moved to the private status repository (docs repository,
     # 04-designs/instance-separation.md, step 1). Reads only; its one action is running the egress-check job.
     status = "Reads the cycle, jobs, logs, schedules and services for the status report; runs the egress check; from status@main only"
+    # The anomaly impact replay (impact.tf, lc_ingest.impact; owner, 2026-12-26): what enforcing the anomaly rules
+    # would do to the production data. Reads the stores; writes only its own report bucket; no internet.
+    impact = "The anomaly impact replay: reads the production stores, writes only the impact report bucket"
   }
 
   # Runtime identities read the control state before every step.
@@ -57,6 +60,8 @@ locals {
     # The status report (lei-commons/status, status.yml): executions, job runs, services, logs and schedules, read
     # only. Running the egress check is granted on that one job (gateway.tf); bucket settings on two buckets (below).
     status = ["roles/logging.viewer", "roles/run.viewer", "roles/workflows.viewer", "roles/cloudscheduler.viewer"]
+    # No project roles beyond writing its own logs: it reads the data bucket and writes the impact bucket (below).
+    impact = []
   }
 
   # bucket => { role => [sa keys] }
@@ -64,7 +69,8 @@ locals {
     data = {
       "roles/storage.objectUser"    = ["ingest", "crawler", "resolver", "publisher"]
       "roles/storage.objectCreator" = ["maker", "checker"]
-      "roles/storage.objectViewer"  = ["maker", "checker", "site", "checkin"]
+      # impact: the anomaly impact replay reads the stores, and can't write a single object here.
+      "roles/storage.objectViewer" = ["maker", "checker", "site", "checkin", "impact"]
       # The status report prints the bucket's lifecycle rules (bucket metadata; it lists, never reads, objects).
       "roles/storage.legacyBucketReader" = ["status"]
     }
@@ -76,7 +82,7 @@ locals {
     }
     decision_log = {
       # The deployer records each merge and deploy (.github/workflows/changes.yml): create-only, like every writer.
-      "roles/storage.objectCreator" = ["ingest", "crawler", "resolver", "maker", "checker", "publisher", "workflow", "budget-guard", "loader", "site", "deployer", "checkin"]
+      "roles/storage.objectCreator" = ["ingest", "crawler", "resolver", "maker", "checker", "publisher", "workflow", "budget-guard", "loader", "site", "deployer", "checkin", "impact"]
       "roles/storage.objectViewer"  = ["publisher", "site"]
     }
     ledger_baselines = {
@@ -91,6 +97,12 @@ locals {
       # The site takes the owner's actions on the admin page (IAP re-authentication plus a fresh code each time).
       "roles/storage.objectUser" = ["budget-guard", "site"]
     }
+    # The anomaly impact replay's reports (impact.tf): only the replay writes them (objectUser, so a rerun the same
+    # day overwrites its day); the private status report reads them.
+    impact = {
+      "roles/storage.objectUser"   = ["impact"]
+      "roles/storage.objectViewer" = ["status"]
+    }
   }
 
   buckets = {
@@ -100,6 +112,7 @@ locals {
     ledger_baselines = google_storage_bucket.ledger_baselines.name
     frames           = google_storage_bucket.frames.name
     control          = google_storage_bucket.control.name
+    impact           = google_storage_bucket.impact.name
   }
 
   project_bindings = flatten([

@@ -42,6 +42,16 @@ timeouts_minutes:
   # The daily check-in (services/checkin) reads logs and a few files: minutes.
   checkin: 15
 
+# The anomaly impact replay (job anomaly-impact, lc_ingest.impact, docs/anomaly-impact.md): not part of the cycle. It
+# reads every production source's stored records, screens them as enforce mode would, and writes only its report.
+# Runs once when first created, then only when the owner starts it on the admin page. Its time limit per task is
+# timeouts_minutes (default). Terraform reads these (owner's bootstrap rerun).
+anomaly_impact:
+  # Cloud Run tasks that share the sources (the largest stores first); all run at once. 1 to 32.
+  tasks: 8
+  # Days the reports are kept in their bucket before its lifecycle rule deletes them. 1 to 365.
+  report_retain_days: 30
+
 watchdogs:
   # The DeDi watchdog (job dedi-check, docs/dedi.md) also runs after the load in every cycle; this second
   # daily run re-issues the files on a day the cycle failed, so they never go stale. HH:MM in UTC.

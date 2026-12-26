@@ -14,6 +14,10 @@ import re
 
 STATES = ("running", "paused", "stopped", "manual")
 AFTER_INGEST = ["build-snapshot", "load-db"]
+# Jobs outside the daily cycle that the owner may start with "Run now": the anomaly impact replay (lc_ingest.impact,
+# docs/anomaly-impact.md), which reads the production stores and writes only its own report. Its first run follows
+# its creation (deploy-ingest-bulk.yml); every other run is the owner's.
+OWNER_RUN_JOBS = {"anomaly-impact": "Anomaly impact replay"}
 # The component name each job checks before working (lc_core.control.require_running).
 GATES = {"build-snapshot": "job:publish", "load-db": "job:load-db"}
 
@@ -81,7 +85,7 @@ class Refused(Exception):
 
 
 def jobs(sources: list) -> list:
-    return [s["job"] for s in sources] + AFTER_INGEST
+    return [s["job"] for s in sources] + AFTER_INGEST + list(OWNER_RUN_JOBS)
 
 
 def gate(job: str) -> str:
@@ -108,7 +112,7 @@ def catalogue(sources: list, state: dict | None) -> list:
     if current != "stopped":
         add("stop", "System", "Stop", "danger", "Stop everything. Restart, then resume, to come back.")
     labels = {s["job"]: s.get("label", s["job"]) for s in sources}
-    labels.update({"build-snapshot": "Snapshot", "load-db": "Database load"})
+    labels.update({"build-snapshot": "Snapshot", "load-db": "Database load", **OWNER_RUN_JOBS})
     for job in jobs(sources):
         add(f"run:{job}", "Run now", labels[job], "", f"Start {job} now, outside the daily cycle. Safe to repeat.")
     for job in jobs(sources):

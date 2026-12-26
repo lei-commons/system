@@ -53,7 +53,19 @@ def settings(config: dict) -> dict:
         "timeout_minutes": timeout_minutes,
         "cron": f"{int(match.group(2))} {int(match.group(1))} * * *",
         "checkin": checkin(config.get("checkin")),
+        "anomaly_impact": anomaly_impact(config.get("anomaly_impact")),
     }
+
+
+def anomaly_impact(section):
+    """The anomaly impact replay's settings (config/cycle.yaml anomaly_impact; lc_ingest.impact), read by Terraform:
+    its task count and how long its reports are kept. None without the section (no replay job)."""
+    if section is None:
+        return None
+    if not isinstance(section, dict) or set(section) != {"tasks", "report_retain_days"}:
+        raise CycleConfigError("anomaly_impact needs exactly tasks and report_retain_days")
+    return {"tasks": _whole(section["tasks"], 1, 32, "anomaly_impact.tasks"),
+            "report_retain_days": _whole(section["report_retain_days"], 1, 365, "anomaly_impact.report_retain_days")}
 
 
 GITHUB_WORKFLOW = re.compile(r"^[a-z0-9-]+/[a-z0-9._-]+ [a-z0-9._-]+$")

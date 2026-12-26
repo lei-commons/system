@@ -59,8 +59,9 @@ jobs:
       - name: Build and push
         run: |
           scripts/quietly.sh gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
-          scripts/quietly.sh docker build -f services/ingest_bulk/Dockerfile -t "$IMAGE:$GITHUB_SHA" .
-          scripts/quietly.sh docker push "$IMAGE:$GITHUB_SHA"
+          # :latest is what Terraform creates the anomaly impact replay's job with (infra/terraform/impact.tf).
+          scripts/quietly.sh docker build -f services/ingest_bulk/Dockerfile -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+          scripts/quietly.sh docker push --all-tags "$IMAGE"
       - name: Deploy the jobs
         run: |
           GATEWAY="$(gcloud run services describe conduct-gateway --region "$REGION" --format='value(status.url)')"
@@ -98,3 +99,21 @@ jobs:
             grep -q "^$job .* fallback$" jobs.txt && continue  # a fallback runs only when the cycle needs it
             scripts/quietly.sh gcloud run jobs execute "$job" --region "$REGION" --async
           done < new_jobs.txt
+      # The anomaly impact replay (lc_ingest.impact, docs/anomaly-impact.md) runs this image with its own command and
+      # identity. Terraform creates its job (the owner's bootstrap rerun); this rolls each new image out to it, and
+      # starts it once, the first time it finds the job has never run. After that only the owner runs it (/admin).
+      - name: The anomaly impact replay (roll out; its first run)
+        run: |
+          if ! gcloud run jobs describe anomaly-impact --region "$REGION" >/dev/null 2>&1; then
+            echo "::notice::anomaly-impact doesn't exist yet (the owner's bootstrap rerun creates it); the image is pushed"
+            exit 0
+          fi
+          scripts/quietly.sh gcloud run jobs update anomaly-impact --region "$REGION" --image "$IMAGE:$GITHUB_SHA"
+          RUNS="$(gcloud run jobs executions list --job anomaly-impact --region "$REGION" --limit 1 --format='value(metadata.name)' 2>/dev/null)" \
+            || { echo "::warning::anomaly-impact: its runs couldn't be listed; not started"; exit 0; }
+          if [ -z "$RUNS" ]; then
+            scripts/quietly.sh gcloud run jobs execute anomaly-impact --region "$REGION" --async
+            echo "anomaly-impact: its first run started"
+          else
+            echo "anomaly-impact: has run before; only the owner starts it again"
+          fi

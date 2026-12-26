@@ -13,7 +13,8 @@ def test_the_catalogue_follows_the_sources_and_the_state():
     running = catalogue(SOURCES, {"state": "running", "paused_components": ["job:ingest-br"]})
     got = ids(running)
     assert "resume" not in got and "pause" in got and "stop" in got
-    assert ["run:ingest-gleif", "run:ingest-br", "run:build-snapshot", "run:load-db"] == [i for i in got if i.startswith("run:")]
+    assert ["run:ingest-gleif", "run:ingest-br", "run:build-snapshot", "run:load-db",
+            "run:anomaly-impact"] == [i for i in got if i.startswith("run:")]
     assert "resume-component:job:ingest-br" in got and "pause-component:job:publish" in got
     stopped = ids(catalogue(SOURCES, {"state": "stopped"}))
     assert "restart" in stopped and "resume" not in stopped and "stop" not in stopped
@@ -23,6 +24,7 @@ def test_the_catalogue_follows_the_sources_and_the_state():
 
 def test_known_actions_only():
     assert known(SOURCES, "run:load-db") and known(SOURCES, "pause-component:job:ingest-br")
+    assert known(SOURCES, "run:anomaly-impact")  # the anomaly impact replay: the owner's to run again (lc_ingest.impact)
     assert not known(SOURCES, "run:something-else") and not known(SOURCES, "pause-component:job:x") and not known(SOURCES, "drop")
 
 
