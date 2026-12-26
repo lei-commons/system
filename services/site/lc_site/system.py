@@ -124,8 +124,12 @@ class SystemView:
         """The Trials page: every source on trial (config/sources.yaml stage) with its latest quality report
         (trials/<source>/trial-report.json, lc_ingest.quality) and its last failure. A trial keeps no records,
         so nothing of it can reach the snapshot; this is where the owner reads it before promoting it."""
+        from lc_core import trial_checks
+
         r = self._reader
         out = []
+        # The automatic checks, judged as the daily check-in judges them (config/cycle.yaml checkin.trials).
+        trial_settings = ((self._cycle or {}).get("checkin") or {}).get("trials") or trial_checks.settings(None)
         decisions, _ = _try(lambda: r.bucket_json("control", "source-approvals.json") or {}, {})
         for p in self._sources:
             if p.get("stage") != "trial":
@@ -139,10 +143,12 @@ class SystemView:
                         "job": p["job"], "store": p["store"], "licence": p.get("licence"),
                         "measured": len((manifest or {}).get("processed") or []), "lastKey": (manifest or {}).get("lastKey"),
                         "health": health or None, "report": report or None, "reportError": report_error,
+                        "judged": trial_checks.judge(report, trial_settings) if report else None,
                         "validity": validity})
         # The web-asserted facts pilot (services/web_claims): measure-only, its report beside the trials'.
         web, web_error = _try(lambda: r.bucket_json("data", "trials/web-claims/report.json"))
-        return {"trials": out, "promotion": "docs/source-trials.md",
+        return {"trials": out, "promotion": "docs/source-trials.md", "minRecords": trial_settings["min_records"],
+                "mainShapePct": trial_checks.MAIN_SHAPE_PCT,
                 "webClaims": {"report": web or None, "reportError": web_error}}
 
     def issues(self) -> dict:

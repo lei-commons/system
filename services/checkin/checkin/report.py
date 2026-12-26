@@ -14,10 +14,16 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from lc_core import issues as issue_register
+from lc_core import trial_checks
 from lc_core.validity import counted as counted_days
 from lc_core.validity import not_counted
 
 IST = timezone(timedelta(hours=5, minutes=30))
+# What a trial's row may carry from its quality summary (lc_ingest.quality): counts and register vocabulary only,
+# never the report's sample of records.
+PASSED_THROUGH = ("fill", "addressFill", "skipped", "statusWords", "legalForms", "numberShapes")
+TRIAL_KEYS = ("records", "statusUnmapped", "mainShapeShare", "anomalies") + PASSED_THROUGH
+KINDS_NAMED = 3  # a "not ready" line names at most this many anomaly kinds over their tolerance
 OK, ATTENTION, FAILED = "ok", "attention", "failed"
 LABEL_MAX = 900  # each emailed line stays under the log-based alert's label limit
 OUTSIDE = ("refused", "unavailable")  # the source's doing, not ours (owner decision 2026-11-18)
@@ -98,14 +104,26 @@ def source_outcomes(facts: dict) -> list:
     return rows
 
 
-def trial_outcomes(facts: dict) -> list:
+def trial_quality(t: dict) -> dict:
+    """A trial's quality summary: the latest ``quality`` event's, each key missing there taken from the bucket's
+    trial-report.json. Only TRIAL_KEYS: never the report's sample of records."""
+    event = (t.get("quality") or {}).get("quality") or {}
+    stored = t.get("report") or {}
+    return {k: event[k] if k in event else stored[k] for k in TRIAL_KEYS if k in event or k in stored}
+
+
+def trial_outcomes(facts: dict, settings: dict = None) -> list:
     """Each trial: measured, failed or invalid, and whether the automatic part of the promotion checklist passes
-    (docs/source-trials.md items 1, 4, 5 and 6; items 2 and 3, a plausible count and the sample, are a reader's)."""
+    (docs/source-trials.md; lc_core.trial_checks: enough records, every status word mapped, every anomaly kind
+    within its tolerance in config/cycle.yaml checkin.trials, one main number shape). A measured trial's row also
+    carries its fill rates, skip reasons, status words, legal forms and number shapes, so the daily fixer judges
+    the rest of the checklist (a plausible count, the fields filled) from the report."""
+    trial_settings = (settings or {}).get("trials") or trial_checks.settings(None)
     rows = []
     for t in facts.get("trials", []):
         row = {"id": t["id"], "job": t["job"]}
         validity = t.get("validity") or {}
-        quality = (t.get("quality") or {}).get("quality") or t.get("report") or {}
+        quality = trial_quality(t)
         # trials/<source>/validity.json (lc_core.validity): failedDays lists the failing UTC days with their class,
         # invalid the mark. Only days that aren't ours count towards the mark (owner, 2026-12-25).
         if validity.get("invalid"):
@@ -116,18 +134,32 @@ def trial_outcomes(facts: dict) -> list:
             row.update(state="failed", error=t.get("error") or "unknown", failedDays=len(counted_days(validity)),
                        oursDays=len(not_counted(validity)), failure=t.get("failure") or {})
         elif quality.get("records") is not None:
-            unmapped, anomalies = quality.get("statusUnmapped"), sum((quality.get("anomalies") or {}).values())
-            shape = quality.get("mainShapeShare")
-            checks = {"measured": True, "statusUnmapped": unmapped == 0, "anomalies": anomalies == 0,
-                      "oneNumberShape": isinstance(shape, (int, float)) and shape >= 95}
-            row.update(state="measured", records=quality.get("records"), unmapped=unmapped, anomalies=anomalies,
-                       mainShapeShare=shape, checks=checks, ready=all(checks.values()), new=bool(t.get("quality")))
+            judged = trial_checks.judge(quality, trial_settings)
+            row.update(state="measured", records=quality.get("records"), unmapped=quality.get("statusUnmapped"),
+                       anomalies=sum((quality.get("anomalies") or {}).values()),  # the total, kept for older readers
+                       anomalyKinds=judged["anomalyKinds"], mainShapeShare=quality.get("mainShapeShare"),
+                       checks=judged["checks"], ready=judged["ready"], new=bool(t.get("quality")),
+                       **{k: quality[k] for k in PASSED_THROUGH if k in quality})
         else:
             row["state"] = "waiting"
             if t.get("waitingFor"):
                 row["waitingFor"] = t["waitingFor"]
         rows.append(row)
     return rows
+
+
+def not_ready(t: dict) -> str:
+    """The failed checks of a measured trial, short: 'enoughRecords, anomalies: dissolved before incorporated 0.4%
+    (allowed 0.1%)'. The anomalies come last, naming at most KINDS_NAMED kinds over their tolerance (the largest
+    first), then 'and N more'."""
+    parts = [check for check, ok in t["checks"].items() if not ok and check != "anomalies"]
+    if not t["checks"].get("anomalies", True):
+        over = [(k, v) for k, v in (t.get("anomalyKinds") or {}).items() if v.get("over")]
+        named = [f"{k} {trial_checks.share(v.get('pct'))} (allowed {trial_checks.share(v.get('tolerancePct'))})"
+                 for k, v in over[:KINDS_NAMED]]
+        more = f" and {len(over) - KINDS_NAMED} more" if len(over) > KINDS_NAMED else ""
+        parts.append("anomalies: " + ", ".join(named) + more if named else "anomalies")
+    return ", ".join(parts)
 
 
 def github_outcomes(facts: dict, settings: dict) -> list:
@@ -196,7 +228,7 @@ def plan_recovery(facts: dict, settings: dict, now: datetime) -> dict:
 def judge(facts: dict, settings: dict) -> dict:
     """The day, whole: verdict, issues, what recovered on its own, the check-in's actions and what needs the owner."""
     runs = facts.get("runs") or []
-    sources, trials = source_outcomes(facts), trial_outcomes(facts)
+    sources, trials = source_outcomes(facts), trial_outcomes(facts, settings)
     github = github_outcomes(facts, settings)
     issues, recovered, needs, actions = [], [], [], []
     verdict = OK
@@ -241,10 +273,10 @@ def judge(facts: dict, settings: dict) -> dict:
                 flag(ATTENTION, f"{s['label']}: {f}")
     for t in trials:
         if t["state"] == "measured" and t.get("new") and t.get("ready"):
-            needs.append(f"trial {t['id']} passes the automatic checks ({_n(t['records'])} records): read its sample and say if it should be promoted")
+            needs.append(f"trial {t['id']} passes the automatic checks ({_n(t['records'])} records): the fixer reviews its "
+                         "fill rates, vocabulary and skips and opens the promotion PR")
         elif t["state"] == "measured" and t.get("new"):
-            needs.append(f"trial {t['id']} measured {_n(t['records'])} records; not ready: "
-                         + ", ".join(k for k, v in t["checks"].items() if not v))
+            needs.append(f"trial {t['id']} measured {_n(t['records'])} records; not ready: " + not_ready(t))
         elif t["state"] == "failed":
             # Days of our own faults never count towards the invalid mark (lc_core.validity; owner, 2026-12-25).
             ours = f"; {t['oursDays']} day(s) of our own faults not counted" if t.get("oursDays") else ""

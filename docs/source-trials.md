@@ -57,7 +57,8 @@ Owner decisions 2026-11-22:
     like an email or phone number.
 
   The report in `trials/<source>/` holds the same with a sample of 25 records. The admin **Trials** tab shows
-  it, with the checklist below and the last failure.
+  it, with the checklist below and the last failure. The sample stays in the bucket: the daily check-in's report
+  carries the counts only.
 - **It checks the file's layout.** New profiles name the columns they need. A file without them stops the run
   with the missing and present column names, never values. A layout read about in documentation, but never
   seen (the session never downloads), is confirmed or corrected on the first run.
@@ -136,12 +137,28 @@ Anything more in the same pull request (a profile fix, a new host, another regis
 approval as before, so fixes go in their own pull request first. The session merges a promotion once CI is green,
 and only when the trial's numbers pass this checklist, which the pull request quotes:
 
-1. at least one complete run has finished (a `quality` event), and the files' columns matched;
+1. at least one complete run has finished (a `quality` event), and the files' columns matched, with enough
+   records measured (at least `min_records`, config/cycle.yaml `checkin.trials`, 100 to start);
 2. the record count is plausible for the register, and skips are explained (people dropped, linked records);
 3. the fields the register is known for are filled, and the sample reads correctly;
 4. every status word is mapped (`statusUnmapped` is 0), so the status filter and dashboards are right;
-5. the anomalies are zero or explained, and there are no contact-like values;
-6. the registration numbers have one main shape.
+5. every anomaly kind is within its tolerance in config/cycle.yaml `checkin.trials.anomaly_tolerance_pct`
+   (contact-like values, repeated IDs and undecodable names: none);
+6. the registration numbers have one main shape (95% or more).
+
+Items 1, 4, 5 and 6 are judged automatically, by one rule (`lc_core.trial_checks`) for the daily check-in and
+the Trials tab. Each anomaly kind is judged on its own, as a share of the records measured: a kind not listed in
+the config is allowed none, and the three kinds above can never be given a tolerance. Starting tolerances (owner,
+2026-12-26): the same name, country and postcode twice 1%; names shorter than 2 characters, without letters,
+longer than 250 characters or holding a web address 0.01% each; each date anomaly (not a date, in the future,
+before 1600, dissolved before incorporated) 0.1%. The kinds must be `lc_ingest.quality.KINDS`' exact strings
+(a test holds them to it).
+
+Items 2 and 3 are judged from the check-in's report by the daily fixer: each measured trial's row carries its fill
+rates (fields and address parts), status words, legal forms, number shapes, skip reasons and each anomaly kind's
+count, share and tolerance (counts and register vocabulary only, never the sample). The fixer opens the promotion
+pull request when they read right for the register, or a mapping fix when they don't. The Trials tab's sample of
+records is still there for the owner.
 
 After promotion, the job's next run first deletes the trial's reports, then processes the publication into the
 source's store. The next snapshot adds those records as a normal changes day.

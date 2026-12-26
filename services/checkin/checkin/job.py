@@ -234,8 +234,9 @@ def collect_day(cloud, day: str, now: datetime, sources: list, settings: dict, m
                        "waitingFor": next((e["event"] for e in reversed(events) if e.get("event", "").startswith("waiting-for-")), None),
                        "unavailable": next(({k: e.get(k) for k in ("auto", "since", "until") if e.get(k) is not None}
                                             for e in reversed(events) if e.get("event") == "source-unavailable"), None),
-                       # the report's sample stays in the bucket: only its summary counts come here
-                       "report": {k: rep.get(k) for k in ("records", "statusUnmapped", "anomalies", "mainShapeShare")} if rep else None,
+                       # the report's sample stays in the bucket: only its summary counts and register vocabulary
+                       # come here (report.TRIAL_KEYS), the fallback for a run whose quality event isn't in the window
+                       "report": {k: rep[k] for k in report.TRIAL_KEYS if k in rep} if rep else None,
                        "validity": f.attempt(f"{p['id']}'s validity", lambda b=p["id"]: cloud.bucket_json("data", f"trials/{b}/validity.json"))})
     facts["trials"] = trials
     built = next((e for e in reversed(job_events.get("build-snapshot", [])) if e.get("event") == "built"), None)

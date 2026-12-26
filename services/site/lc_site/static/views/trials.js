@@ -18,19 +18,33 @@ function pairs(rows, empty) {
   return h("table", { class: "data compact" }, ...rows.map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", { class: "num" }, typeof v === "number" ? fmt(v) : v))));
 }
 
-// The checklist (docs/source-trials.md), judged from the numbers where they can be.
-function checks(t) {
+const share = (v) => (v === undefined || v === null ? "?%" : v > 0 && v < 0.001 ? "<0.001%" : `${+v.toFixed(3)}%`);
+const CONTACT = "contact-like value (email or phone)";
+
+// The checklist's automatic part (docs/source-trials.md), judged by the API as the daily check-in judges it
+// (lc_core.trial_checks; each anomaly kind against its tolerance in config/cycle.yaml checkin.trials). The
+// rest (a plausible count, the fields filled, the sample) is read from the numbers and the sample below.
+function checks(t, d) {
   const q = t.report || {};
-  const anomalies = Object.values(q.anomalies || {}).reduce((a, b) => a + b, 0);
-  const contact = (q.anomalies || {})["contact-like value (email or phone)"] || 0;
+  const c = (t.judged && t.judged.checks) || {};
+  const kinds = Object.entries((t.judged && t.judged.anomalyKinds) || {});
+  const over = kinds.filter(([, v]) => v.over);
+  const total = kinds.reduce((a, [, v]) => a + v.count, 0);
+  const shown = over.slice(0, 3).map(([k, v]) => `${k} ${share(v.pct)} (allowed ${share(v.tolerancePct)})`).join("; ")
+    + (over.length > 3 ? ` and ${over.length - 3} more` : "");
   return [
     ["A complete run with a quality report", !!t.report],
-    ["Records mapped", (q.records || 0) > 0],
-    ["Every status word mapped", t.report ? q.statusUnmapped === 0 : false],
-    ["No contact-like values", t.report ? contact === 0 : false],
-    [`Anomalies (${fmt(anomalies)}) under 1% of records`, t.report ? anomalies <= (q.records || 0) / 100 : false],
-    [`One main shape of registration number (${pct(q.mainShapeShare)})`, (q.mainShapeShare || 0) >= 90],
+    [`At least ${fmt(d.minRecords)} records measured (${fmt(q.records)})`, !!c.enoughRecords],
+    ["Every status word mapped", !!c.statusUnmapped],
+    ["No contact-like values", !!t.report && !kinds.some(([k]) => k === CONTACT)],
+    [over.length ? `Anomalies over their tolerance: ${shown}` : `Every anomaly kind within its tolerance (${fmt(total)} in all)`, !!c.anomalies],
+    [`One main shape of registration number (${pct(q.mainShapeShare)}; at least ${d.mainShapePct}%)`, !!c.oneNumberShape],
   ];
+}
+
+function anomalyRows(t) {
+  const kinds = Object.entries((t.judged && t.judged.anomalyKinds) || {});
+  return kinds.map(([k, v]) => [k, `${fmt(v.count)} · ${share(v.pct)} (allowed ${share(v.tolerancePct)})${v.over ? " ✗" : ""}`]);
 }
 
 function sampleTable(sample) {
@@ -65,7 +79,7 @@ function notCountedText(v) {
     + (v.restart ? ` Count restarted ${v.restart.at} (${v.restart.marker}: ${v.restart.why}).` : "");
 }
 
-function trialCard(t) {
+function trialCard(t, d) {
   const q = t.report || {};
   const failure = t.health && t.health.lastFailure;
   const skipped = Object.values(q.skipped || {}).reduce((a, b) => a + b, 0);
@@ -85,14 +99,14 @@ function trialCard(t) {
       tile(fmt(q.statusUnmapped), "records with an unmapped status word", q.statusUnmapped ? "t8" : "t6"),
       tile(fmt(Object.values(q.anomalies || {}).reduce((a, b) => a + b, 0)), "anomalies", "t2")),
     h("h3", {}, "Checklist"),
-    h("ul", { class: "feed compact" }, ...checks(t).map(([label, ok]) => h("li", {},
+    h("ul", { class: "feed compact" }, ...checks(t, d).map(([label, ok]) => h("li", {},
       h("span", { class: `pill ${ok ? "good" : "warn"}` }, ok ? "✓" : "…"), " ", label))),
     t.report ? h("div", { class: "grid two" },
       h("div", {}, h("div", { class: "action-label" }, "Fields filled"),
         pairs([...Object.entries(q.fill || {}).map(([k, v]) => [k, pct(v)]),
           ...Object.entries(q.addressFill || {}).map(([k, v]) => [`address ${k}`, pct(v)])], "No fields.")),
       h("div", {}, h("div", { class: "action-label" }, "Why rows were skipped"), pairs(Object.entries(q.skipped || {}), "None."),
-        h("div", { class: "action-label" }, "Anomalies"), pairs(Object.entries(q.anomalies || {}), "None.")),
+        h("div", { class: "action-label" }, "Anomalies (share of records, and allowed)"), pairs(anomalyRows(t), "None.")),
       h("div", {}, h("div", { class: "action-label" }, "Status words"), pairs(q.statusWords, "None."),
         h("div", { class: "action-label" }, "Registration number shapes"), pairs(q.numberShapes, "None.")),
       h("div", {}, h("div", { class: "action-label" }, "Legal forms"), pairs(q.legalForms, "None."),
@@ -156,7 +170,7 @@ export async function render(root) {
     h("div", { class: "toolbar" }, h("h1", { style: { margin: 0, fontSize: "28px", letterSpacing: "-.02em" } }, "Trials"),
       h("span", { class: "muted" }, "New sources run here first, kept out of the database, until their data checks out")),
     h("p", { class: "muted" }, "Each source on trial runs every day after the production cycle, into its own store. Nothing from it reaches the snapshot, the database or the site. A source moves to production only through a pull request you approve on the Approvals page, quoting these numbers."),
-    d.trials.length ? h("div", { class: "grid", style: { gap: "18px" } }, ...d.trials.map(trialCard))
+    d.trials.length ? h("div", { class: "grid", style: { gap: "18px" } }, ...d.trials.map((t) => trialCard(t, d)))
       : h("p", { class: "empty" }, "No source is on trial."),
     d.webClaims ? h("div", { style: { marginTop: "18px" } }, webClaimsCard(d.webClaims)) : null));
 }

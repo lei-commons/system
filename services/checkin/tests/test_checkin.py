@@ -89,7 +89,7 @@ def go(cloud, stage="final", now=FINAL, execution="abc", **kw):
         argv += ["--execution", execution, "--ended", kw.get("ended", ENDED), "--failed", json.dumps(kw.get("failed", [])),
                  "--stopped", kw.get("stopped", ""), "--recovery", kw.get("recovery", "false")]
     seen = []
-    out = job.run(cloud, job.parse(argv), now, SOURCES, SETTINGS, record=seen.append)
+    out = job.run(cloud, job.parse(argv), now, SOURCES, {**SETTINGS, **kw.get("settings", {})}, record=seen.append)
     return out, seen
 
 
@@ -176,7 +176,7 @@ def test_a_stopped_cycle_that_could_not_be_recovered_says_so():
 def test_trials_ready_for_promotion_ask_the_owner():
     q = {"records": 3829633, "statusUnmapped": 0, "anomalies": {}, "mainShapeShare": 100.0}
     out, _ = go(FakeCloud(jobs=GOOD_JOBS + [entry("ingest-in-mca", {"event": "quality", "quality": q})]))
-    assert "trial in-mca passes the automatic checks (3,829,633 records)" in out["needs"]
+    assert "trial in-mca passes the automatic checks (3,829,633 records): the fixer reviews" in out["needs"]
     out, _ = go(FakeCloud(jobs=GOOD_JOBS + [entry("ingest-in-mca", {"event": "quality", "quality": {**q, "statusUnmapped": 4}})]))
     assert "not ready: statusUnmapped" in out["needs"]
 

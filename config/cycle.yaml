@@ -85,3 +85,27 @@ checkin:
     - lei-commons/ledger-br sync
     - lei-commons/ledger-us sync
     - lei-commons/ledger-sg sync
+  # The automatic part of a trial's promotion checklist (docs/source-trials.md "Promotion: once"; lc_core.trial_checks;
+  # owner, 2026-12-26: the daily fixer analyses each trial from the check-in's report and moves it forward).
+  trials:
+    # A trial that measured fewer records than this can't pass automatically (a small lookup sample once passed).
+    min_records: 100
+    # The share of records, in percent, each anomaly kind (lc_ingest.quality KINDS, exact strings) may reach and
+    # still pass. A kind not listed is allowed none. Never listed, always zero: "contact-like value (email or
+    # phone)", "directory ID repeated in the file" and "name with undecodable characters (wrong encoding?)".
+    anomaly_tolerance_pct:
+      # Branches and trading names of one entity at one address: common in registers, up to 1%.
+      "same name, country and postcode as an earlier record": 1.0
+      # Names that look broken: a handful in a large register, no more.
+      "name shorter than 2 characters": 0.01
+      "name without letters": 0.01
+      "name longer than 250 characters": 0.01
+      "name holding a web address": 0.01
+      # Dates a register got wrong at entry: a small share, so the dates are still read right.
+      "incorporationDate not a date": 0.1
+      "dissolutionDate not a date": 0.1
+      "incorporationDate in the future": 0.1
+      "dissolutionDate in the future": 0.1
+      "incorporationDate before 1600": 0.1
+      "dissolutionDate before 1600": 0.1
+      "dissolved before incorporated": 0.1

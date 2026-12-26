@@ -30,6 +30,14 @@ SAMPLE = 25
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[a-z]{2,}", re.I)
 PHONE = re.compile(r"(?:\+|\b00)\d[\d ()-]{7,}\d|\b0\d{2,4}[ -]?\d{3,4}[ -]?\d{3,4}\b")
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+DATE_FIELDS = ("incorporationDate", "dissolutionDate")
+# Every anomaly kind ``add`` can count. The check-in's tolerances (config/cycle.yaml checkin.trials) name these
+# exact strings, and a test holds them to this list, so a renamed kind can't silently stop matching.
+KINDS = ("contact-like value (email or phone)", "name shorter than 2 characters", "name longer than 250 characters",
+         "name without letters", "name with undecodable characters (wrong encoding?)", "name holding a web address",
+         "same name, country and postcode as an earlier record", "directory ID repeated in the file",
+         *(f"{field} {what}" for field in DATE_FIELDS for what in ("not a date", "in the future", "before 1600")),
+         "dissolved before incorporated")
 
 
 def _shape(number: str) -> str:
@@ -133,7 +141,7 @@ class Quality:
 
     def _dates(self, record: dict) -> None:
         found = {}
-        for field in ("incorporationDate", "dissolutionDate"):
+        for field in DATE_FIELDS:
             value = record.get(field)
             if not value:
                 continue

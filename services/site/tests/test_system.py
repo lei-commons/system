@@ -401,6 +401,27 @@ def test_the_trials_page_shows_only_sources_on_trial_with_their_reports():
     assert [t["id"] for t in trials] == ["us-irs-eo-bmf", "gb-ccew"]  # production sources aren't listed
     assert trials[0]["report"]["records"] == 3 and trials[0]["measured"] == 1 and trials[0]["lastKey"] == "2026-W48 region-1 @abc"
     assert trials[1]["report"] is None and trials[1]["reportError"] == "PermissionError"
+    # the automatic checks, judged as the daily check-in judges them (lc_core.trial_checks): 3 records are too few
+    assert trials[0]["judged"]["checks"]["enoughRecords"] is False and trials[0]["judged"]["ready"] is False
+    assert trials[1]["judged"] is None
+
+
+def test_the_trials_page_judges_each_anomaly_kind_against_its_tolerance():
+    class TrialReader(Reader):
+        def bucket_json(self, bucket, name):
+            if name == "trials/x-reg/trial-report.json":
+                return {"records": 10000, "statusUnmapped": 0, "mainShapeShare": 98.0,
+                        "anomalies": {"same name, country and postcode as an earlier record": 50,
+                                      "dissolved before incorporated": 20}}
+            return super().bucket_json(bucket, name)
+
+    sources = [{"id": "x-reg", "label": "X", "job": "ingest-x", "store": "x", "stage": "trial"}]
+    page = SystemView(TrialReader(), sources=sources).trials()
+    judged = page["trials"][0]["judged"]
+    kinds = judged["anomalyKinds"]
+    assert kinds["same name, country and postcode as an earlier record"]["over"] is False  # 0.5% of 1%
+    assert kinds["dissolved before incorporated"] == {"count": 20, "pct": 0.2, "tolerancePct": 0.1, "over": True}
+    assert judged["checks"]["anomalies"] is False and page["minRecords"] == 100 and page["mainShapePct"] == 95
 
 
 def test_the_trials_page_carries_the_web_claims_pilot_report():

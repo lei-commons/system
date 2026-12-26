@@ -82,7 +82,13 @@ def test_the_checkin_settings_load_and_are_checked():
             "recovery": {"enabled": True, "max_runs_per_day": 1, "wait_minutes": 15, "latest_start_utc": "16:00"}}
     assert cycle.checkin(good)["github"] == ["o/r w"]
     assert cycle.load()["checkin"]["final_after_minutes"] == 120
+    # the trials' automatic checks (lc_core.trial_checks): defaults without the block, tolerances per anomaly kind
+    assert cycle.checkin(good)["trials"] == {"min_records": 100, "anomaly_tolerance_pct": {}}
+    assert cycle.checkin(None)["trials"]["min_records"] == 100
+    assert cycle.load()["checkin"]["trials"]["anomaly_tolerance_pct"]["dissolved before incorporated"] == 0.1
     for bad in ({**good, "watchdog_utc": "8am"}, {**good, "github": ["no-workflow"]}, {**good, "final_after_minutes": 600},
-                {**good, "recovery": {**good["recovery"], "max_runs_per_day": 9}}, {**good, "enabled": "yes"}):
+                {**good, "recovery": {**good["recovery"], "max_runs_per_day": 9}}, {**good, "enabled": "yes"},
+                {**good, "trials": {"min_records": -1}}, {**good, "trials": {"anomaly_tolerance_pct": {"x": 101}}},
+                {**good, "trials": {"anomaly_tolerance_pct": {"name with undecodable characters (wrong encoding?)": 0.1}}}):
         with pytest.raises(cycle.CycleConfigError):
             cycle.checkin(bad)
