@@ -32,8 +32,17 @@ separate owner console (`owner-console`, its own run.app address) was retired on
 - **Second factor**: set up the authenticator, or rotate its key.
 
 The rest of the site (Search, Graph explorer, Dashboards, Data) stays at `/`. It is still private behind IAP;
-going public later removes IAP there and never touches the admin area. The admin tabs show only to an admin
-(the page asks `/api/v1/me`); hiding them is a courtesy, since the server checks every request.
+going public later removes IAP there and never touches the admin area.
+
+**Navigation** (owner, 2026-12-27). The header has one **Admin** tab, shown only to an admin (the page asks
+`/api/v1/me`; hiding it is a courtesy, since the server checks every request). Inside `/admin/` the sections are
+listed beside the page (`static/admin-nav.js`), grouped by what they do: **Review** (Approvals, Reports, Trials,
+Issues), **Operate** (System: the cycle, jobs, actions and budget; Data sources), **Audit** (Log) and **Security**
+(Second factor). On a phone the list becomes a menu above the page. Each section keeps its own address
+(`/admin/#/approvals`, `/admin/#/reports`, `/admin/#/log/<day>`, ...), so links in emails, the check-in and pull
+request comments still land on it; an old link to a section at `/` moves to `/admin/`, and `#/admin` opens the
+area. Approvals waiting and unread reports show as counts on their sections and, in total, on the Admin tab
+(inside `/admin/` only: the admin APIs answer only there).
 
 ## Everything is logged
 

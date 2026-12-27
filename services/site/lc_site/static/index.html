@@ -9,30 +9,23 @@
 </head>
 <body>
 <header class="topbar">
+  <!-- Networks For Humanity's wordmark (static/nfh-logo.svg, drawn in the text colour so it reads in both themes). -->
+  <span class="nfh-logo" role="img" aria-label="Networks For Humanity" title="Networks For Humanity"></span>
   <a class="brand" href="#/"><span class="brand-mark"></span>lei-commons</a>
-  <!-- data-area="admin": pages of the admin area (/admin/), which asks for a recent 2-step sign-in first. They
-       show only to an admin (app.js asks /api/v1/me); hidden until then. -->
-  <nav class="nav" id="nav">
+  <!-- data-area="admin": the admin area (/admin/), which asks for a recent 2-step sign-in first. One tab, shown only
+       to an admin (app.js asks /api/v1/me; hidden until then); its sections are listed inside it (admin-nav.js). -->
+  <nav class="nav" id="nav" aria-label="Pages">
     <a href="#/" data-route="search">Search</a>
     <a href="#/graph" data-route="graph">Graph explorer</a>
     <a href="#/dashboards" data-route="dashboards">Dashboards</a>
     <a href="#/data" data-route="data">Data</a>
-    <a href="#/sources" data-route="sources" data-area="admin">Data sources</a>
-    <a href="#/trials" data-route="trials" data-area="admin">Trials</a>
-    <a href="#/issues" data-route="issues" data-area="admin">Issues</a>
-    <a href="#/system" data-route="system" data-area="admin">System</a>
-    <a href="#/log" data-route="log" data-area="admin">Log</a>
-    <a href="#/reports" data-route="reports" data-area="admin">Reports</a>
-    <a href="#/approvals" data-route="approvals" data-area="admin">Approvals</a>
-    <a href="#/security" data-route="security" data-area="admin">Second factor</a>
+    <a href="#/system" data-route="admin" data-area="admin">Admin<span class="count-badge" data-count="total" hidden></span></a>
   </nav>
   <span class="spacer"></span>
-  <span class="private admin-badge" id="admin-badge" hidden title="The admin area: every change needs a fresh code from your authenticator">Admin</span>
   <span class="private" title="Visible only to the owner until the owner approves going public">Private</span>
   <button class="icon-btn" id="theme" type="button" aria-label="Switch light or dark theme">◐</button>
 </header>
 <main id="view"></main>
-<footer>Private test instance, visible only to the owner. lei-commons is an independent open directory,
-not affiliated with GLEIF, and does not issue LEIs.</footer>
+<footer>A Networks For Humanity (NFH) effort. lei-commons is an AI driven, autonomous, open, non-profit directory of businesses across the world. Not affiliated with GLEIF.</footer>
 </body>
 </html>
