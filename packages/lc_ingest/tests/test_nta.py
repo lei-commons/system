@@ -62,6 +62,13 @@ def test_a_foreign_company_keeps_its_head_office_abroad_and_no_jurisdiction():
     assert "headquartersAddress" not in r  # its office in Japan isn't its headquarters
 
 
+def test_a_foreign_company_has_the_country_its_head_office_address_names():
+    us = nta.nta_record(row(kind="401", addressOutside="アメリカ合衆国デラウェア州ウィルミントン市オレンジストリート１２０９"))
+    assert us["legalJurisdiction"] is None and us["legalAddress"]["country"] == "US"
+    gb = nta.nta_record(row(kind="401", addressOutside="Ｏｎｅ　Ｌｉｍｅ　Ｓｔｒｅｅｔ，　Ｌｏｎｄｏｎ，　Ｕｎｉｔｅｄ　Ｋｉｎｇｄｏｍ"))
+    assert gb["legalAddress"]["country"] == "GB"
+
+
 @pytest.mark.parametrize("over,why", [
     ({"hihyoji": "1"}, "excluded"), ({"corporateNumber": "123"}, "number"), ({"name": "  "}, "name"),
 ])

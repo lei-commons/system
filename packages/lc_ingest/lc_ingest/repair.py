@@ -10,11 +10,18 @@ fixes come first; a record is anomalous only when its required fields still fail
   can't be read, is after the run's day or before 1600 is withheld, and so is a dissolution date before the
   incorporation date;
 - contact-like values (``fields``, and the legal name again in ``record``): the part of a field that looks like an
-  email address or a phone number is withheld, so it is never published;
+  email address or a phone number is withheld, so it is never published. A run of digits that is the record's own
+  register number isn't one: numbered companies ("084 013 310 PTY LTD", an Australian company named by its number)
+  keep their names (the production replay of 2026-12-26 found 6,730 legal names withheld this way);
+- lost apostrophes (``fields``): a name whose apostrophe the source holds as the replacement character
+  ("Tina\ufffds Restaurant", 1,917 Connecticut names) gets it back where only an apostrophe fits (before s, t, d,
+  m, ll, re, ve; O\ufffdBrien); any other replacement character still makes the name unusable;
 - the legal name (``record``, after any ``prepare`` hook, which may supply it): longer than 250 characters, its
   spaces are collapsed, or, if the source joined several names, it is split (the first is the legal name, the
-  others go to otherNames); else the record is anomalous. Empty or a single character, without letters, with
-  undecodable characters or holding a web address: anomalous;
+  others go to otherNames); else the record is anomalous. Empty or a single character, without letters or with
+  undecodable characters: anomalous. A name holding a web address is the registered name ("WWW.CRICKET.COM.AU PTY
+  LTD"): published as registered (owner, 2026-12-27: "publish web-address names"), counted ``passed: name holding
+  a web address``;
 - required fields (``record``): a usable legal name, a directory ID, and a jurisdiction or country;
 - repeats (``record``): a directory ID already written is anomalous (the first record is kept); so is a record with
   the same name, country, postcode and register number (or neither has one) as an earlier record, unless it is
@@ -51,8 +58,22 @@ NOT_CONTACT = ("registrationNumber", "directoryId", "lei", "industryCodes")  # n
 EXAMPLES_KEPT = 10  # per kind, for the admin pages (the check-in row shows 3)
 
 
-def contact_like(text) -> bool:
-    return isinstance(text, str) and bool(EMAIL.search(text) or PHONE.search(text))
+APOSTROPHE = re.compile(r"(?<=[A-Za-z])\ufffd(?=(?:s|t|d|m|ll|re|ve)\b)|(?<=\b[OD])\ufffd(?=[A-Z])", re.I)
+
+
+def own_numbers(record: dict) -> frozenset:
+    """The digits of the record's own register number: never contact data, even when shaped like a phone number."""
+    digits = re.sub(r"\D", "", str(record.get("registrationNumber") or ""))
+    return frozenset([digits]) if len(digits) >= 6 else frozenset()
+
+
+def contact_like(text, own=frozenset()) -> bool:
+    """An email address, or a phone-shaped run of digits that isn't one of ``own`` (own_numbers)."""
+    if not isinstance(text, str):
+        return False
+    if EMAIL.search(text):
+        return True
+    return any(re.sub(r"\D", "", m.group(0)) not in own for m in PHONE.finditer(text))
 
 
 def strings(value):
@@ -77,10 +98,8 @@ def name_kinds(name: str) -> list:
         found.append("name shorter than 2 characters")
     if name and not any(c.isalpha() for c in name):
         found.append("name without letters")
-    if "�" in name:
+    if "\ufffd" in name:
         found.append("name with undecodable characters (wrong encoding?)")
-    if WEB.search(name):
-        found.append("name holding a web address")
     return found
 
 
@@ -107,14 +126,14 @@ def _reformat_date(value):
     return None
 
 
-def _without_contact(value):
+def _without_contact(value, own=frozenset()):
     """The value with every contact-like part removed, and how many parts went."""
     if isinstance(value, str):
-        return (None, 1) if contact_like(value) else (value, 0)
+        return (None, 1) if contact_like(value, own) else (value, 0)
     if isinstance(value, dict):
         out, gone = {}, 0
         for k, v in value.items():
-            kept, n = _without_contact(v)
+            kept, n = _without_contact(v, own)
             gone += n
             if kept not in (None, "", [], {}):
                 out[k] = kept
@@ -122,7 +141,7 @@ def _without_contact(value):
     if isinstance(value, (list, tuple)):
         out, gone = [], 0
         for v in value:
-            kept, n = _without_contact(v)
+            kept, n = _without_contact(v, own)
             gone += n
             if kept not in (None, "", [], {}):
                 out.append(kept)
@@ -204,8 +223,18 @@ class Screen:
             self._trace(record, "dissolved before incorporated", "dissolutionDate", WITHHELD,
                         "the dissolution date is withheld, the incorporation date kept", f"{ended} (incorporated {started})")
             del fixed["dissolutionDate"]
+        for key in ("legalName", "otherNames"):
+            value = fixed.get(key)
+            texts = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+            if any(isinstance(t, str) and APOSTROPHE.search(t) for t in texts):
+                was = next(t for t in texts if isinstance(t, str) and APOSTROPHE.search(t))
+                self._trace(record, "name with undecodable characters (wrong encoding?)", key, REPAIRED,
+                            "a lost apostrophe restored", was)
+                fixed[key] = (APOSTROPHE.sub("'", value) if isinstance(value, str)
+                              else [APOSTROPHE.sub("'", t) if isinstance(t, str) else t for t in value])
+        own = own_numbers(record)
         for key in [k for k in fixed if k not in NOT_CONTACT]:
-            kept, gone = _without_contact(fixed[key])
+            kept, gone = _without_contact(fixed[key], own)
             if gone:
                 self._trace(record, CONTACT, key, WITHHELD, "email or phone number pattern")
                 self._name_withheld = self._name_withheld or (key == "legalName" and kept in (None, "", [], {}))
@@ -222,7 +251,7 @@ class Screen:
         record = dict(record)
         reasons = []
         raw = record.get("legalName")
-        if contact_like(str(raw or "")):  # e.g. a name a prepare hook supplied
+        if contact_like(str(raw or ""), own_numbers(record)):  # e.g. a name a prepare hook supplied
             self._trace(record, CONTACT, "legalName", WITHHELD, "email or phone number pattern")
             record.pop("legalName", None)
             self._name_withheld = True
@@ -253,6 +282,8 @@ class Screen:
             reasons.append((REQUIRED, "legalJurisdiction", "neither a jurisdiction nor a country", None))
         if not reasons:
             reasons = self._repeats(record, name)
+        if not reasons and WEB.search(name):
+            self._trace(record, "name holding a web address", "legalName", PASSED, "name holding a web address")
         if reasons:
             for kind, field, rule, value in reasons:
                 self._trace(record, kind, field, ANOMALOUS, rule, value)

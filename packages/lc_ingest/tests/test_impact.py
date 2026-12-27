@@ -176,7 +176,7 @@ def test_examples_follow_the_value_rules():
         rec("C1", legalName="call 020 7946 0000"),                     # contact-like name: withheld, then anomalous
         rec("C2", website="info@mail.example.com"),                     # contact-like field: withheld
         rec("C3", incorporationDate=long_date),                         # a date's value is kept, cut short
-        rec("C4", legalName="https://example.com"),                     # a name shape's value is kept
+        rec("C4", legalName="1234"),                                    # a name shape's value is kept
     ])
     impact.run(data_bucket=bucket, reports=reports, registry=registry("a"), guard=GUARD, today=TODAY, task=0,
                tasks=1, execution="e", log=lambda e: None)
@@ -187,7 +187,7 @@ def test_examples_follow_the_value_rules():
     assert all("value" not in e for e in report["kinds"][REQUIRED]["examples"])
     date_examples = report["kinds"]["incorporationDate not a date"]["examples"]
     assert date_examples[0]["value"] == long_date[:EXAMPLE_CHARS]
-    assert report["kinds"]["name holding a web address"]["examples"][0]["value"] == "https://example.com"
+    assert report["kinds"]["name without letters"]["examples"][0]["value"] == "1234"
     for examples in (k["examples"] for k in report["kinds"].values()):
         assert len(examples) <= repair.EXAMPLES_KEPT
         for e in examples:

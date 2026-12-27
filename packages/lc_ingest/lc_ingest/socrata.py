@@ -22,6 +22,7 @@ from datetime import date
 
 from lc_core.directory_id import mint
 
+from .countries import country_code, jurisdiction_of
 from .gleif import Skip
 from .registers import US_CODES, US_STATES
 
@@ -36,12 +37,13 @@ def _clean(value) -> str:
 
 
 def us_jurisdiction(value) -> str | None:
-    """'CO', 'Colorado', 'COLORADO' -> 'US-CO'; anything else (a country, empty) -> None."""
+    """'CO', 'Colorado', 'COLORADO' -> 'US-CO'; a country or Canadian province in words ('CANADA', 'Cayman Islands',
+    'ONTARIO, CANADA') -> its ISO 3166 code (countries.jurisdiction_of); anything else (empty, unknown) -> None."""
     value = _clean(value).upper()
     if value in US_CODES:
         return f"US-{value}"
     code = US_NAMES.get(value)
-    return f"US-{code}" if code else None
+    return f"US-{code}" if code else jurisdiction_of(value)
 
 
 PLACEHOLDERS = {"NO INFORMATION PROVIDED", "N/A", "NA", "NONE", "UNKNOWN", "NOT PROVIDED", "-", "."}
@@ -60,7 +62,8 @@ def us_address(city, state, postal, country=None, lines=()) -> dict:
     city, postal = _real(city), _real(postal)
     address = {"addressLines": [line for line in (_real(x) for x in lines) if line],
                "city": city.upper(), "region": state, "postalCode": postal,
-               "country": "US" if (state in US_CODES and (not country or country in US_COUNTRY)) else ""}
+               "country": "US" if (state in US_CODES and (not country or country in US_COUNTRY))
+               else (country_code(country) or "") if country not in US_COUNTRY else ""}
     return {k: v for k, v in address.items() if v}
 
 

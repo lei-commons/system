@@ -106,7 +106,8 @@ def test_colorado_record_and_its_id_matches_gleif():
                  "legalStatus": "Good Standing", "incorporationDate": "1987-06-01", "registrationAuthority": "US-CO-SOS",
                  "legalAddress": {"addressLines": ["1512 LARIMER STREET #760"], "city": "DENVER", "region": "CO",
                                   "postalCode": "80202", "country": "US"}}
-    assert us_jurisdiction("Delaware") == "US-DE" and us_jurisdiction("Canada") is None
+    # A country of formation is kept since 2026-12-27 (lc_ingest.countries); a place that isn't one stays unknown.
+    assert us_jurisdiction("Delaware") == "US-DE" and us_jurisdiction("Canada") == "CA" and us_jurisdiction("Atlantis") is None
 
 
 @pytest.mark.parametrize("kind,why", [("GP", "natural person"), ("SP", "natural person"), ("NEWTYPE", "not reviewed"),
