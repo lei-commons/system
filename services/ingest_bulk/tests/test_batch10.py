@@ -220,6 +220,35 @@ def de_row(number="K1101R_HRB150148", register="HRB", name="Beispiel GmbH", stat
     return row
 
 
+def test_germanys_numbers_match_its_declared_schemes():
+    # docs/source-trials.md item 6: the court's name comes first, so shapes vary by court (config/sources.yaml
+    # number_schemes); a number without the register's shape still matches none.
+    import re
+
+    from lc_core.sources import number_schemes
+
+    schemes = {name: re.compile(p) for name, p in number_schemes("de-offeneregister").items()}
+
+    def native(value, register="HRB", name="Beispiel GmbH"):
+        row = de_row(register=register, name=name)
+        row["all_attributes"]["native_company_number"] = value
+        return row
+
+    rows = [de_row(), de_row("K1101R_VR5", "VR", "Sportverein Muster e.V."),
+            native("Berlin (Charlottenburg) HRB 12345 B"), native("Fürth HRB 1234"),
+            native("Frankfurt am Main GnR 77", "GnR", "Muster eG"), native("Bremen HRB 31415 HB"),
+            native("")]  # no native number: OffeneRegister's own company number
+    kept, _ = mapped(GERMANY, rows)
+    found = {r["registrationNumber"]: [n for n, p in schemes.items() if p.fullmatch(r["registrationNumber"])] for r in kept}
+    assert found == {"Hamburg HRB 150148": ["court register number"], "Hamburg VR 150148": ["court register number"],
+                     "Berlin (Charlottenburg) HRB 12345 B": ["court register number"],
+                     "Fürth HRB 1234": ["court register number"], "Frankfurt am Main GnR 77": ["court register number"],
+                     "Bremen HRB 31415 HB": ["court register number"],
+                     "K1101R_HRB150148": ["OffeneRegister company number"]}
+    for wrong in ("Beispiel GmbH", "Musterstraße 1, 22769 Hamburg.", "HRB 150148", "Hamburg PR 12", "150148"):
+        assert not any(p.fullmatch(wrong) for p in schemes.values()), wrong
+
+
 def test_germany_keeps_companies_associations_and_corporate_partnerships_only():
     rows = [de_row(),
             de_row("K1101R_HRA1", "HRA", "Muster Verwaltungs GmbH & Co. KG"),

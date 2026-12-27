@@ -87,9 +87,11 @@ def _find_for(profile: Profile, today: date, part=None):
 
 
 def quality_for(profile: Profile, stage: str, today: date):
-    """For a source on trial: a fresh quality measure per attempt (lc_ingest.quality). Production: none."""
+    """For a source on trial: a fresh quality measure per attempt (lc_ingest.quality), with the registration-number
+    schemes the source declares (config/sources.yaml number_schemes). Production: none."""
     if stage != "trial":
         return None
+    from lc_core.sources import number_schemes
     from lc_core.status import load as load_statuses
     from lc_ingest.quality import Quality
 
@@ -97,7 +99,8 @@ def quality_for(profile: Profile, stage: str, today: date):
         statuses = load_statuses()
     except Exception:  # noqa: BLE001 - a trial still measures everything else; statusUnmapped is then None
         statuses = None
-    return lambda: Quality(profile.source, statuses=statuses, today=today)
+    schemes = number_schemes(profile.source)  # a bad pattern fails here, loudly, as any registry error
+    return lambda: Quality(profile.source, statuses=statuses, today=today, schemes=schemes)
 
 
 def run(profile: Profile, gateway, store, today=None, gate=None, allowlist=None, log=log, stage=None) -> str:

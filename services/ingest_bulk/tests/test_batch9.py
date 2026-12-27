@@ -269,6 +269,29 @@ def test_colombia_groups_a_company_across_chambers_and_never_merges_on_a_guess()
     assert category("co-rues", bad_nit["legalStatus"]) == "dissolved"
 
 
+def test_colombias_numbers_match_its_declared_schemes_and_a_trial_measures_them():
+    # docs/source-trials.md item 6: a NIT or <chamber>-<matrícula>, by design (config/sources.yaml number_schemes)
+    import re
+    from datetime import date
+
+    from ingest_bulk.job import quality_for
+    from lc_core.sources import number_schemes
+
+    schemes = {name: re.compile(p) for name, p in number_schemes("co-rues").items()}
+    data = (CO_HEAD + nit_row("04", "000111", "SIN NIT SAS", "", "", "20100101", "", "SOCIEDAD SAS", "ACTIVA",
+                              "SIN IDENTIFICACION")
+            + nit_row("55", "0001234567", "OTRA SAS", "", "", "20100101", "", "SOCIEDAD SAS", "ACTIVA", "SIN IDENTIFICACION")
+            + nit_row("21", "000333", "EMPRESA SA", "890903938", "8", "20200101", "", "SOCIEDAD ANONIMA", "ACTIVA"))
+    kept, _ = mapped(COLOMBIA, data.encode("utf-8"))
+    matched = {r["registrationNumber"]: [n for n, p in schemes.items() if p.fullmatch(r["registrationNumber"])] for r in kept}
+    assert matched == {"04-111": ["chamber-matrícula"], "55-1234567": ["chamber-matrícula"], "890903938": ["NIT"]}
+    q = quality_for(COLOMBIA, "trial", date(2026, 12, 27))()
+    for r in kept:
+        q.add(r)
+    out = q.summary()
+    assert out["numberSchemes"] == {"NIT": 1, "chamber-matrícula": 2, "(none)": 0} and out["schemeShare"] == 100.0
+
+
 def test_colombia_never_asks_for_people():
     query = parse_qs(urlparse(CO_URL).query)
     select = query["$select"][0].split(",")

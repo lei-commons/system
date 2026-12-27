@@ -17,6 +17,10 @@ until it is promoted. Each trial run measures what it mapped and screens every r
 
 The anomalies are counted on each record as the source gave it, before any fix. The promotion checklist is in
 docs/source-trials.md; its automatic part is lc_core.trial_checks.
+
+A source whose numbers legitimately come in more than one shape declares its schemes (config/sources.yaml
+pipeline ``number_schemes``, full-match patterns): the report then also counts the numbers per scheme
+(``numberSchemes``, the first scheme a number matches, and "(none)") and the share matching any (``schemeShare``).
 """
 
 from __future__ import annotations
@@ -38,9 +42,13 @@ EXAMPLES = 3                 # per kind, in the event and the check-in's row
 EXAMPLE_FIELDS = ("directoryId", "registrationNumber", "field", "action", "rule", "value")
 
 
+NO_SCHEME = "(none)"         # the numbers matching no declared scheme (lc_core.sources.NO_SCHEME)
+
+
 def _shape(number: str) -> str:
-    """A registration number's shape: digits as 9, letters as A, the rest kept ("12-3456" is 99-9999)."""
-    return re.sub(r"[A-Za-z]", "A", re.sub(r"\d", "9", number))[:24]
+    """A registration number's shape: digits as 9, letters (any alphabet: "ü" too) as A, the rest kept ("12-3456" is
+    99-9999)."""
+    return re.sub(r"[^\W\d_]", "A", re.sub(r"\d", "9", number))[:24]
 
 
 def _bump(counter: Counter, key) -> None:
@@ -57,10 +65,14 @@ def _pct(part: int, whole: int) -> float:
 
 class Quality:
     """Feed it every mapped record (``add``); ``summary`` for the log, ``report`` for the store. ``screen``
-    (lc_ingest.repair.Screen) is made for the whole run unless given; the runner points its sink at the ledger."""
+    (lc_ingest.repair.Screen) is made for the whole run unless given; the runner points its sink at the ledger.
+    ``schemes``: the source's declared registration-number schemes, {name: full-match pattern}, if any."""
 
-    def __init__(self, source: str, statuses=None, today: date = None, seed: int = 0, screen: Screen = None):
+    def __init__(self, source: str, statuses=None, today: date = None, seed: int = 0, screen: Screen = None,
+                 schemes: dict = None):
         self.source, self.statuses, self.today = source, statuses, today or date.today()
+        self.schemes = [(name, re.compile(pattern)) for name, pattern in (schemes or {}).items()]
+        self.scheme_counts = Counter({name: 0 for name, _ in self.schemes})
         self.screen = screen or Screen(self.today, scope="run")
         self.records = 0
         self.fill, self.address = Counter(), Counter()
@@ -90,7 +102,10 @@ class Quality:
             _bump(self.forms, record["legalForm"])
         _bump(self.countries, address.get("country") or "(none)")
         if record.get("registrationNumber"):
-            _bump(self.shapes, _shape(str(record["registrationNumber"])))
+            number = str(record["registrationNumber"])
+            _bump(self.shapes, _shape(number))
+            if self.schemes:
+                self.scheme_counts[next((name for name, p in self.schemes if p.fullmatch(number)), NO_SCHEME)] += 1
         kept = self.screen.record(self.screen.fields(record))
         for kind in self.screen.found:
             self.anomalies[kind] += 1
@@ -107,6 +122,10 @@ class Quality:
         """Counts, register vocabulary and a few examples per kind: what the ``quality`` event carries."""
         n = self.records
         screened = self.screen.summary()
+        numbers = sum(self.scheme_counts.values())
+        schemes = {"numberSchemes": {**{name: self.scheme_counts[name] for name, _ in self.schemes},
+                                     NO_SCHEME: self.scheme_counts[NO_SCHEME]},
+                   "schemeShare": _pct(numbers - self.scheme_counts[NO_SCHEME], numbers)} if self.schemes else {}
         return {
             "records": n,
             "skipped": {k.split(": ", 1)[1]: v for k, v in (counts or {}).items() if k.startswith("skipped: ")},
@@ -118,6 +137,7 @@ class Quality:
             "countries": self.countries.most_common(10),
             "numberShapes": self.shapes.most_common(5),
             "mainShapeShare": _pct(self.shapes.most_common(1)[0][1], sum(self.shapes.values())) if self.shapes else 0.0,
+            **schemes,
             "anomalies": dict(self.anomalies.most_common()),
             "actions": screened["actions"],
             "passed": screened["passed"],

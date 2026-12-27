@@ -51,7 +51,7 @@ Owner decisions 2026-11-22:
   - how full each field and address part is;
   - the status words, and how many records have a word `config/status.yaml` doesn't map;
   - legal forms and countries;
-  - the shapes of registration numbers;
+  - the shapes of registration numbers, and, if the source declares number schemes, how many numbers match each;
   - for each anomaly kind: how many records showed it, what the screen did, and up to 3 examples. An example
     gives the directory ID, the register number, the field and the rule. It includes the offending value only
     for a date or a name shape, cut to 60 characters. It never includes a contact-like value or an address;
@@ -147,11 +147,22 @@ and only when the trial's numbers pass this checklist, which the pull request qu
 5. every anomaly kind has had its fix window: `fix_window_days` (3) cycle days from the day the kind first
    appeared, for the fixer to trace it and try every fix it can, at both the field level and the record level;
    and at most `max_anomalous_pct` (30%) of the records are anomalous (see "Anomalies");
-6. the registration numbers have one main shape (95% or more).
+6. the registration numbers have one main shape (95% or more), or, for a register whose numbers legitimately
+   come in more than one shape, 95% or more of them match one of the schemes it declares. A shape writes digits
+   as 9 and letters (of any alphabet) as A. A source declares its schemes in `config/sources.yaml`, in its
+   `pipeline:` entry, as `number_schemes: {name: pattern}`. Each pattern is a regular expression that must match
+   the whole number, and the registry refuses to load with a pattern that doesn't compile. The comment beside the
+   entry says why the source needs them. For example, Colombia's number is either the NIT or
+   `<chamber>-<matrícula>`, and Germany's starts with the court's name. The trial then reports `numberSchemes`
+   (the count per scheme, the first one a number matches, plus `(none)` for the numbers matching none) and
+   `schemeShare` (the share matching any). The check keeps its purpose: a mapper reading the wrong column as the
+   number still fails, because those values match no declared scheme. Declaring schemes changes `config/**`, so
+   it is its own pull request with the owner's approval, never part of a promotion.
 
 Items 1, 4, 5 and 6 are checked automatically by one rule (`lc_core.trial_checks`), which both the daily check-in
 and the Trials tab use. The fixer judges items 2 and 3 from the check-in's report. Each measured trial's row there
-carries its fill rates (fields and address parts), status words, legal forms, number shapes and skip reasons. For
+carries its fill rates (fields and address parts), status words, legal forms, number shapes (and declared schemes)
+and skip reasons. For
 each anomaly kind it also carries the count, share, reason, action, first day, window day and up to 3 examples.
 When these read right for the register, the fixer opens the promotion pull request; when they don't, it opens a
 mapping fix. The Trials tab's sample of records is still there for the owner.

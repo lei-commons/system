@@ -21,7 +21,8 @@ from lc_core.validity import not_counted
 IST = timezone(timedelta(hours=5, minutes=30))
 # What a trial's row may carry from its quality summary (lc_ingest.quality): counts, register vocabulary and the
 # few examples per kind (inside anomalyKinds, with lc_ingest.repair's value rules); never the report's sample.
-PASSED_THROUGH = ("fill", "addressFill", "skipped", "statusWords", "legalForms", "numberShapes", "passed", "withheldFields")
+PASSED_THROUGH = ("fill", "addressFill", "skipped", "statusWords", "legalForms", "numberShapes", "passed", "withheldFields",
+                  "numberSchemes", "schemeShare")  # the last two only for a source declaring its number schemes
 TRIAL_KEYS = ("records", "statusUnmapped", "mainShapeShare", "anomalies", "anomalyFirstSeen", "examples", "actions",
               "anomalousRecords", "anomalousPct") + PASSED_THROUGH
 # A production run's anomaly event (lc_ingest.runner): kept whole on the source's row
@@ -129,10 +130,11 @@ def trial_quality(t: dict) -> dict:
 def trial_outcomes(facts: dict, settings: dict = None) -> list:
     """Each trial: measured, failed or invalid, and whether the automatic part of the promotion checklist passes
     (docs/source-trials.md; lc_core.trial_checks with config/cycle.yaml checkin.trials: enough records, every
-    status word mapped, one main number shape, at most max_anomalous_pct anomalous records, and no anomaly kind
-    still inside its fix window). A measured trial's row also carries each kind's count, share, reason, action,
-    first day, window day and examples, the withheld fields, and the fill rates, skip reasons, status words, legal
-    forms and number shapes, so the daily fixer judges the rest of the checklist from the report."""
+    status word mapped, one main number shape or the declared number schemes, at most max_anomalous_pct anomalous
+    records, and no anomaly kind still inside its fix window). A measured trial's row also carries each kind's
+    count, share, reason, action, first day, window day and examples, the withheld fields, and the fill rates, skip
+    reasons, status words, legal forms, number shapes and (if declared) number schemes, so the daily fixer judges
+    the rest of the checklist from the report."""
     trial_settings = {**trial_checks.DEFAULTS, **((settings or {}).get("trials") or {})}
     rows = []
     for t in facts.get("trials", []):

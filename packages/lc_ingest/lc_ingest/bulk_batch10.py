@@ -17,6 +17,9 @@
   and limited partnerships of people, and professional partnerships (PR) are dropped as people's businesses. The
   officers (names, towns, dates) are never read. Minted under DE-HR with OffeneRegister's company number (court code,
   register and number), so a company that moved to another court's register is two records, never a guessed merge.
+  The registration number is OffeneRegister's native company number, which starts with the court's name ("Hamburg
+  HRB 150148"; the court is kept, as HRB numbers repeat across courts), so its shape varies by court: its schemes
+  are declared in config/sources.yaml (number_schemes) for the trial's one-number-shape check.
 - Northern Ireland (the Charity Commission for Northern Ireland's register of charities, OGL v3): owner-supplied,
   cleaned by data-downloads' tools/clean_ccni.py (no address, email, telephone or financial column is ever written)
   and read from the bundle in intake/gb-ccni/. Minted under GB-CCNI. The export's company numbers were all 0, so a

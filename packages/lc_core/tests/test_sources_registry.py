@@ -3,7 +3,8 @@
 import pytest
 import yaml
 
-from lc_core.sources import DEFAULT_PATH, daily_diffs, jobs, merge_order, names, pipelines, stage, trials
+from lc_core.sources import (DEFAULT_PATH, daily_diffs, jobs, merge_order, names, number_schemes, pipelines, stage,
+                             trials)
 
 
 def write(tmp_path, sources):
@@ -52,7 +53,38 @@ def test_bad_registries_are_refused(tmp_path, bad, why):
         pipelines(write(tmp_path, bad))
 
 
-DIFFS = {"enabled": False, "page": "https://example.test/download/sabun/", "section": "CSV", "file_date_format": "%Y%m%d",
+def test_number_schemes_are_read_from_the_pipeline_and_absent_means_none(tmp_path):
+    schemes = {"NIT": r"[89]\d{8}", "chamber-matrícula": r"\d{1,2}-[1-9]\d{0,9}"}
+    path = write(tmp_path, [entry("a", "ingest-a", "a", "a", number_schemes=schemes), entry("b", "ingest-b", "b", "b")])
+    assert number_schemes("a", path) == schemes and number_schemes("b", path) == {} and number_schemes("zz", path) == {}
+    assert [p["number_schemes"] for p in pipelines(path)] == [schemes, None]
+
+
+@pytest.mark.parametrize("schemes,why", [
+    ({"broken": "(HRB|HRA"}, "number_schemes.broken is not a valid pattern"),
+    ({"n": 12}, "must be a pattern"),
+    ({"n": ""}, "must be a pattern"),
+    ({"(none)": r"\d+"}, "bad scheme name"),
+    ({1: r"\d+"}, "bad scheme name"),
+    ({}, "non-empty mapping"),
+    ([r"\d+"], "non-empty mapping"),
+    ({f"s{i}": r"\d" for i in range(11)}, "more than 10"),
+])
+def test_bad_number_schemes_fail_the_registry_loudly(tmp_path, schemes, why):
+    path = write(tmp_path, [entry("a", "ingest-a", "a", "a", number_schemes=schemes)])
+    with pytest.raises(ValueError, match=why):
+        pipelines(path)
+    with pytest.raises(ValueError, match=why):
+        number_schemes("a", path)
+
+
+def test_the_real_registry_declares_colombias_and_germanys_number_schemes():
+    assert set(number_schemes("co-rues")) == {"NIT", "chamber-matrícula"}
+    assert set(number_schemes("de-offeneregister")) == {"court register number", "OffeneRegister company number"}
+    assert number_schemes("gleif") == {}
+
+
+DIFFS = {"enabled": False,"page": "https://example.test/download/sabun/", "section": "CSV", "file_date_format": "%Y%m%d",
          "max_per_run": 5, "overlap_days": 7}
 
 
