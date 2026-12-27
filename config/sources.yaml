@@ -2708,11 +2708,14 @@ sources:
     # Built 2026-12-24 on trial: lc_ingest.bulk_batch12 GOVUK_ORGS, www.gov.uk/api/organisations page after page
     # (next_page_url, at most api.max_pages), once a week. Minted under GB-GOVUK with the GOV.UK analytics identifier;
     # sub-organisations are skipped. Parent and child links are kept in the trial's file, not mapped yet.
+    # number_schemes (docs/source-trials.md item 6): the registration number is the GOV.UK analytics identifier,
+    # one or two letters for the kind of body and a number of one to four digits ("D1", "EA74", "PB1234"), so its
+    # shape varies with the number's length (main shape 61% in the trial; the five letter-and-digit shapes 98%).
     pipeline: {stage: trial, job: ingest-gb-govuk, image: ingest-bulk, store: gb-govuk-orgs,
                records_as: gb-govuk-orgs, label: GOV.UK organisations (UK central government), refresh: weekly,
                dataset: "GOV.UK organisations API",
                attribution: "Contains public sector information licensed under the Open Government Licence v3.0 (GOV.UK organisations, Government Digital Service).",
-               api: {max_pages: 200}}
+               api: {max_pages: 200}, number_schemes: {"GOV.UK analytics identifier": '[A-Z]{1,2}\d{1,4}'}}
 
   - id: us-ffiec-nic
     name: "FFIEC National Information Center bank structure data (Federal Reserve)"
