@@ -55,4 +55,5 @@ sensitive_paths:
   - "services/site/lc_site/actions.py"
   - "services/site/lc_site/second_factor.py"
   - "services/site/lc_site/approvals.py"
+  - "services/site/lc_site/reports.py"    # the one admin step without a code (marking a report read) and removals
   - "services/site/Dockerfile"

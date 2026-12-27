@@ -4,7 +4,8 @@ Every request needs the owner's IAP-verified Google account. Nothing here is
 public, and it stays that way until the owner approves going public.
 
 The admin area (owner decision 2026-11-21) is separate: the pages under /admin/ and the API under
-/api/v1/admin/ (the System, Data sources, Trials, Log and Approvals pages, the second factor, every owner action). The load
+/api/v1/admin/ (the System, Data sources, Trials, Log, Reports and Approvals pages, the second factor, every owner
+action). The load
 balancer sends those paths to a backend of their own, where IAP asks for a recent sign-in with 2-step
 verification (config/site.yaml admin). Admin requests are accepted only with that backend's IAP token
 (LC_IAP_ADMIN_AUDIENCE), so the admin paths can't be reached through the ordinary backend. Until the
@@ -60,6 +61,7 @@ class Handler(BaseHTTPRequestHandler):
     admin_audience: str = ""
     second_factor = None
     approvals = None
+    reports = None
     snapshot = None
     system = None
     decisions = None
@@ -155,6 +157,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, self.decisions.days())
             day = self.decisions.day(path[len("/api/v1/admin/log/"):])
             return self._json(200, day) if day else self._json(404, {"error": "not a day"})
+        if path == "/api/v1/admin/reports" or path.startswith("/api/v1/admin/reports/"):
+            # Reports (owner, 2026-12-27; lc_site.reports): the list, or one report in full.
+            if self.reports is None:
+                return self._json(503, {"error": "reports aren't configured"})
+            try:
+                if path == "/api/v1/admin/reports":
+                    return self._json(200, self.reports.listing())
+                kind, _, day = path[len("/api/v1/admin/reports/"):].partition("/")
+                report = self.reports.report(kind, day)
+            except Exception as exc:
+                return self._json(502, {"error": f"the reports can't be read right now ({type(exc).__name__})"})
+            return self._json(200, report) if report else self._json(404, {"error": "not a report"})
         if path == "/api/v1/admin/approvals":
             if self.approvals is None:
                 return self._json(503, {"error": "approvals aren't configured"})
@@ -268,10 +282,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         """Only the admin area's changes: owner actions (lc_site.actions) and second-factor steps
-        (lc_site.second_factor). IAP first (the admin backend's token), then same-origin JSON and a fresh code."""
+        (lc_site.second_factor). IAP first (the admin backend's token), then same-origin JSON and a fresh code; marking
+        a report read (lc_site.reports) is the one step without a code (owner, 2026-12-27)."""
         path = urlsplit(self.path).path
         handlers = {"/api/v1/admin/act": self.actions, "/api/v1/admin/second-factor": self.second_factor,
-                    "/api/v1/admin/approvals": self.approvals}
+                    "/api/v1/admin/approvals": self.approvals, "/api/v1/admin/reports/read": self.reports}
         if path not in handlers:
             return self._send(405, b"")
         email = self._owner(True)
@@ -371,9 +386,10 @@ def is_admin(path: str) -> bool:
 
 
 def make_server(snapshot, owners, audience, address, iap=verify_iap, system=None, decisions=None, downloads=None,
-                actions=None, dedi=None, admin_audience="", second_factor=None, approvals=None):
+                actions=None, dedi=None, admin_audience="", second_factor=None, approvals=None, reports=None):
     attrs = {"snapshot": snapshot, "owners": {o.strip().lower() for o in owners if o.strip()}, "audience": audience,
              "admin_audience": admin_audience, "second_factor": second_factor, "approvals": approvals,
+             "reports": reports,
              "iap": staticmethod(iap), "system": system, "decisions": decisions, "downloads": downloads,
              "actions": actions, "dedi": dedi, "files": static_files()}
     return ThreadingHTTPServer(address, type("Bound", (Handler,), attrs))
@@ -417,12 +433,18 @@ def main() -> int:
         approvals = _approvals(actions) if actions else None
     except Exception as exc:  # the Approvals page answers 503; everything else works
         print(json.dumps({"event": "approvals-unavailable", "error": type(exc).__name__}), flush=True)
+    reports = None
+    try:
+        reports = _reports()
+    except Exception as exc:  # the Reports page answers 503; everything else works
+        print(json.dumps({"event": "reports-unavailable", "error": type(exc).__name__}), flush=True)
     admin_audience = os.environ.get("LC_IAP_ADMIN_AUDIENCE", "")
     if not admin_audience:  # before the admin backend exists: admin paths are checked like the rest
         print(json.dumps({"event": "admin-without-reauth", "why": "LC_IAP_ADMIN_AUDIENCE is not set"}), flush=True)
     make_server(choose_directory(bucket), owners, audience, ("0.0.0.0", int(os.environ.get("PORT", "8080"))),
                 system=system, decisions=decisions, downloads=downloads, actions=actions, dedi=dedi,
-                admin_audience=admin_audience, second_factor=second, approvals=approvals).serve_forever()
+                admin_audience=admin_audience, second_factor=second, approvals=approvals,
+                reports=reports).serve_forever()
     return 0
 
 
@@ -491,6 +513,22 @@ def _approvals(actions):
     return Approvals(github=GitHubApp(rules.app_id, rules.installation_id, key.get), rules=rules,
                      verifier=actions.verifier, read_secret=actions.secret, record=actions.backend.record,
                      admin_url="")
+
+
+def _reports():
+    """The Reports page (lc_site.reports): each kind's bucket, named from the project like every bucket here, and
+    the decision log for the read marks and removals. Needs no second factor."""
+    from google.cloud import storage
+    from lc_core.decisions import write_events
+
+    from . import reports
+
+    project = os.environ["GCP_PROJECT_ID"]
+    client = storage.Client()
+    log_bucket = client.bucket(f"{project}-decision-log")
+    return reports.Reports(reports.buckets_for(project, client),
+                           record=lambda event: write_events(log_bucket, [event], label="admin"),
+                           remove_after_read_days=reports.load()["remove_after_read_days"])
 
 
 def choose_directory(bucket, open_database=None, load_snapshot=None):

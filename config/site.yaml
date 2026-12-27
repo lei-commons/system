@@ -34,3 +34,11 @@ admin:
   paths: ["/admin", "/admin/*", "/api/v1/admin/*"]
   reauth_method: ENROLLED_SECOND_FACTORS
   reauth_max_age_minutes: 30
+
+# The admin area's Reports tab (owner, 2026-12-27; lc_site.reports, docs/admin.md): reports such as the anomaly impact
+# replay, read on the admin page. Once the owner marks a report read (no authenticator code needed for that one
+# step; it is recorded in the decision log), the site removes it this many days later: every object of that report
+# is deleted from its bucket, and the removal recorded too. Unread reports stay until their bucket's lifecycle
+# deletes them. remove_after_read_days: 1 to 365 (7 if left out).
+reports:
+  remove_after_read_days: 7
