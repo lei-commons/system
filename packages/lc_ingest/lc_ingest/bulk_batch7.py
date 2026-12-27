@@ -23,7 +23,9 @@ from lc_core.directory_id import mint
 
 from .bulk import Profile, _clean
 from .bulk_batch3 import _address
+from .countries import alpha3_code, country_code
 from .gleif import Skip
+from .registers import US_CODES
 from .owner_supplied import fetch_for, locate_for, snapshot_read, tidy
 
 
@@ -36,6 +38,17 @@ def _today() -> str:
 IA_PEOPLE = {"43", "46"}  # general partnerships, county general partnerships: their partners may be people
 IA_NUMBER = re.compile(r"\d{1,10}")
 IA_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def ia_country(country: str, state: str) -> str:
+    """The home office's country: an ISO alpha-3 code (the register's form), a two-letter code or an English name;
+    with no country, a US state's code names the US. Anything else is left out, never guessed. (Before 2026-12-27
+    only USA, CAN and GBR were read, so a foreign entity's home office elsewhere, or with the country left blank,
+    lost its only place and the record was anomalous.)"""
+    country, state = _clean(country).upper(), _clean(state).upper()
+    if country:
+        return alpha3_code(country) or country_code(country) or ""
+    return "US" if state in US_CODES else ""
 
 
 def ia_record(row: dict) -> dict:
@@ -54,7 +67,7 @@ def ia_record(row: dict) -> dict:
     state, country = _clean(row.get("state")).upper(), _clean(row.get("country")).upper()
     lines = [x for x in (_clean(row.get("address_1")), _clean(row.get("address_2"))) if x]
     city = _clean(row.get("city")).upper()
-    iso = {"USA": "US", "CAN": "CA", "GBR": "GB"}.get(country, "")
+    iso = ia_country(country, state)
     return {
         "directoryId": mint("US", "US-IA-SOS", number),
         "legalName": name,
@@ -66,7 +79,7 @@ def ia_record(row: dict) -> dict:
         # A foreign entity's effective date is its authority to do business in Iowa, not its incorporation.
         "incorporationDate": None if foreign else (effective or None),
         "legalAddress": _address(addressLines=lines, city=city, region=state if iso == "US" else "",
-                                 postalCode=_clean(row.get("zip")), country=iso) if lines or city else None,
+                                 postalCode=_clean(row.get("zip")), country=iso) if lines or city or iso else None,
         "recordMode": "mirror",
     }
 

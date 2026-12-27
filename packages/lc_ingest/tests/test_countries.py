@@ -2,7 +2,8 @@
 jurisdiction nor a country because the mappers left these out)."""
 
 import pytest
-from lc_ingest.countries import country_code, japanese_country, jurisdiction_of
+from lc_ingest.countries import (ALPHA3, CODES, alpha3_code, country_code, french_country, japanese_country,
+                                 jurisdiction_of)
 
 
 @pytest.mark.parametrize("text,code", [("CANADA", "CA"), ("Cayman Islands", "KY"), ("Korea, Republic of", "KR"),
@@ -37,3 +38,17 @@ def test_the_mappers_keep_a_foreign_country():
     assert co["legalJurisdiction"] == "KY" and co["legalAddress"]["country"] == "KY"
     nppes = nppes_record({"type": "2", "npi": "1234567890", "name": "CLINIC", "country": "CA", "city": "TORONTO"})
     assert nppes["legalAddress"] == {"country": "CA"}
+
+
+
+def test_alpha3_codes_cover_the_table_and_read_only_codes():
+    assert set(ALPHA3.values()) == CODES  # every code in the table, each once
+    assert alpha3_code("USA") == "US" and alpha3_code(" deu ") == "DE" and alpha3_code("CYM") == "KY"
+    assert alpha3_code("XYZ") is None and alpha3_code("Germany") is None and alpha3_code("") is None
+
+
+def test_french_country_names():
+    assert french_country("ÉTATS-UNIS") == "US" and french_country("Etats-Unis d'Amerique") == "US"
+    assert french_country("Royaume-Uni") == "GB" and french_country("ÎLES CAÏMANS") == "KY"
+    assert french_country("Allemagne") == "DE" and french_country("Germany") == "DE"  # English still works
+    assert french_country("EU") is None and french_country("Delaware") is None and french_country("") is None

@@ -64,6 +64,29 @@ def test_iowa_records():
     assert "incorporationDate" not in future  # a date after today is left out
 
 
+
+def test_iowa_reads_the_home_office_country_of_foreign_entities():
+    """2026-12-27 trial: 533 foreign entities were anomalous (neither a jurisdiction nor a country): only USA, CAN
+    and GBR were read, and a home office with no street or city kept no address at all."""
+    from datetime import date
+
+    from lc_ingest.bulk_batch7 import ia_country, ia_record
+    from lc_ingest.repair import Screen
+
+    assert ia_country("USA", "IL") == "US" and ia_country("DEU", "") == "DE" and ia_country("JPN", "") == "JP"
+    assert ia_country("Germany", "") == "DE" and ia_country("", "NE") == "US"
+    assert ia_country("", "") == "" and ia_country("XYZ", "") == "" and ia_country("", "ON") == ""
+    base = {"corp_number": "45260", "name": "OVERSEAS GMBH", "type": "12 - FOREIGN PROFIT"}
+    overseas = ia_record({**base, "country": "DEU"})
+    assert overseas["legalAddress"] == {"country": "DE"} and not overseas.get("legalJurisdiction")
+    blank_country = ia_record({**base, "address_1": "1 Main St", "city": "Omaha", "state": "NE", "zip": "68102"})
+    assert blank_country["legalAddress"]["country"] == "US" and blank_country["legalAddress"]["region"] == "NE"
+    for record in (overseas, blank_country):
+        assert Screen(date(2026, 12, 27)).record(record) is not None
+    nowhere = ia_record(base)
+    assert not nowhere.get("legalAddress")  # nothing says where it is: still anomalous, never guessed
+
+
 CH_HEAD = "uid,name,form_code,form,status,street,house_number,postcode,town,seat\n"
 CH = {
     "chbl/manifest.csv": "path,rows,original_file,original_sha256\n",

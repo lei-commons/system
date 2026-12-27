@@ -226,6 +226,33 @@ def test_quebec_jurisdiction_from_the_regimes_place():
     assert qc_jurisdiction("Autre loi étrangère") is None and qc_jurisdiction("") is None
 
 
+
+def test_quebec_reads_places_outside_canada():
+    """2026-12-27 trial: 11,143 records had neither a jurisdiction nor a country. A regime's place outside Canada,
+    and an address abroad, are read now; anything unknown stays unknown."""
+    from datetime import date
+
+    from lc_ingest.bulk_batch9 import qc_address, qc_jurisdiction, qc_record
+    from lc_ingest.repair import Screen
+
+    assert qc_jurisdiction("DELAWARE : General Corporation Law") == "US-DE"
+    assert qc_jurisdiction("CALIFORNIE") == "US-CA" and qc_jurisdiction("Floride") == "US-FL"
+    assert qc_jurisdiction("ÉTATS-UNIS") == "US" and qc_jurisdiction("ROYAUME-UNI") == "GB"
+    assert qc_jurisdiction("FRANCE : Code de commerce") == "FR" and qc_jurisdiction("Cayman Islands") == "KY"
+    assert qc_jurisdiction("QUÉBEC") == "CA-QC" and qc_jurisdiction("Autre loi étrangère") is None
+    assert qc_address(["1 RUE DE RIVOLI", "PARIS", "FRANCE"]) == {"addressLines": ["1 RUE DE RIVOLI", "PARIS"],
+                                                                 "country": "FR"}
+    assert qc_address(["10 MAIN ST", "NEW YORK NY 10001"])["country"] == "US"
+    assert qc_address(["1 RUE", "MONTRÉAL (QUÉBEC) H2X 1Y4"])["country"] == "CA"
+    assert qc_address(["1 RUE", "G1G 1G1"]) == {"addressLines": ["1 RUE"], "postalCode": "G1G 1G1", "country": "CA"}
+    assert "country" not in qc_address(["1 RUE", "QUELQUE PART"])
+    row = {"neq": "3348000001", "form": "CIE", "formText": "Société par actions ou compagnie", "status": "IM",
+           "statusText": "Immatriculée", "regime": "DELAWARE", "names": ["FOREIGN CORP"], "lines": []}
+    assert Screen(date(2026, 12, 27)).record(qc_record(row)) is not None
+    nowhere = qc_record({**row, "regime": "Autre loi étrangère"})
+    assert not nowhere.get("legalJurisdiction") and not nowhere.get("legalAddress")  # still anomalous, never guessed
+
+
 # ---- Colombia ----
 
 CO_HEAD = ("codigo_camara,camara_comercio,matricula,razon_social,sigla,clase_identificacion,nit,digito_verificacion,"
