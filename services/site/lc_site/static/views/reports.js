@@ -44,7 +44,10 @@ function readButton(r, onDone) {
       }
       status.className = `action-status ${result.ok ? "good" : "bad"}`;
       status.textContent = `${result.ok ? "✓" : "✕"} ${result.message}`;
-      if (result.ok) setTimeout(onDone, 1200);
+      if (result.ok) {
+        window.dispatchEvent(new Event("lc-counts")); // the Admin tab's unread count
+        setTimeout(onDone, 1200);
+      }
       else button.disabled = false;
     },
   }, "Mark as read");

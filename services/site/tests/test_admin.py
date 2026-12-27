@@ -135,15 +135,52 @@ def test_the_site_says_whether_the_viewer_is_an_admin(split):
     assert split("/api/v1/me", "nobody")[0] == 403  # the site is the owner's alone until it goes public
 
 
-def test_the_admin_tabs_are_marked_and_hidden_from_everyone_else():
+ADMIN_ROUTES = ("sources", "trials", "issues", "system", "log", "reports", "approvals", "security")
+
+
+def test_the_admin_tab_is_marked_and_hidden_from_everyone_else():
     static = Path(__file__).resolve().parents[1] / "lc_site" / "static"
     html, css, app = ((static / n).read_text() for n in ("index.html", "app.css", "app.js"))
-    for route in ("sources", "trials", "issues", "system", "log", "reports", "approvals", "security"):
-        assert f'data-route="{route}" data-area="admin"' in html, route
+    # One "Admin" tab in the header (owner, 2026-12-27); the sections are listed inside the admin area.
+    assert html.count('data-area="admin">') == 1 and 'data-route="admin" data-area="admin"' in html
+    for route in ADMIN_ROUTES:
+        assert f'data-route="{route}"' not in html, route
     assert 'body:not(.is-admin) #nav a[data-area="admin"] { display: none; }' in css
     admin_views = app[app.index("const ADMIN_VIEWS"):app.index("};", app.index("const ADMIN_VIEWS"))]
     public_views = app[app.index("const PUBLIC_VIEWS"):app.index("};", app.index("const PUBLIC_VIEWS"))]
     assert "log:" in admin_views and "log:" not in public_views
+    assert "adminShell(name, root)" in app  # every admin page is drawn inside the sections' frame
+
+
+def test_every_admin_section_is_in_the_admin_navigation_under_its_own_address():
+    import re
+
+    static = Path(__file__).resolve().parents[1] / "lc_site" / "static"
+    app, nav = (static / "app.js").read_text(), (static / "admin-nav.js").read_text()
+    admin_views = app[app.index("const ADMIN_VIEWS"):app.index("};", app.index("const ADMIN_VIEWS"))]
+    views = set(re.findall(r"^\s+(\w+): \(\) => import", admin_views, re.M))
+    listed = re.findall(r'route: "(\w+)"', nav)
+    # Each section once, and each keeps its own hash (/admin/#/<route>), so old links still land on it.
+    assert views == set(ADMIN_ROUTES) and sorted(listed) == sorted(views)
+    assert 'href: `#/${s.route}`' in nav
+    for group in ("Review", "Operate", "Audit"):
+        assert f'group: "{group}"' in nav
+
+
+def test_the_logo_and_the_footer():
+    static = Path(__file__).resolve().parents[1] / "lc_site" / "static"
+    html, css, logo = ((static / n).read_text() for n in ("index.html", "app.css", "nfh-logo.svg"))
+    assert '<footer>A Networks For Humanity (NFH) effort. lei-commons is an AI driven, autonomous, open, non-profit ' \
+           'directory of businesses across the world. Not affiliated with GLEIF.</footer>' in html
+    assert 'class="nfh-logo" role="img" aria-label="Networks For Humanity"' in html
+    assert 'url("/static/nfh-logo.svg")' in css  # served by the site itself: no other host
+    # Drawn in the text colour, with nothing that runs or loads anything.
+    assert "currentColor" in logo and 'fill="black"' not in logo
+    for bad in ("<script", "href", "url(", "<style", "<image", "<foreignObject", " on"):
+        assert bad not in logo, bad
+    from lc_site.server import static_files
+
+    assert "/static/nfh-logo.svg" in static_files()
 
 
 def test_before_the_admin_backend_exists_admin_paths_are_checked_like_the_rest():
