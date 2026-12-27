@@ -6,7 +6,8 @@ production alike. Each detector either passes a record, repairs a field, withhol
 reason, when it can't be repaired) or marks the record **anomalous**: a record that is never published, and is
 kept with its reasons in the source's private anomaly ledger for the fixer and the owner to trace.
 
-The trial gate: measured, at least ``min_records`` records, every status word mapped, one main number shape, at most
+The trial gate: measured, at least ``min_records`` records, every status word mapped, one main number shape (or, for
+a source declaring its number schemes in config/sources.yaml, MAIN_SHAPE_PCT of the numbers matching one), at most
 ``max_anomalous_pct`` anomalous records (config/sources.yaml volume_guard, the same share that holds a production
 run), and no anomaly kind still inside its fix window (``fix_window_days`` from the day the kind first appeared, for
 the fixer to trace it and fix the mapping). Fields repaired or withheld and records found anomalous above
@@ -18,7 +19,7 @@ from __future__ import annotations
 from datetime import date
 
 DEFAULTS = {"min_records": 100, "fix_window_days": 3, "fixer_issue_pct": 1.0, "max_anomalous_pct": 30.0}
-MAIN_SHAPE_PCT = 95  # the registration numbers' main shape covers at least this share
+MAIN_SHAPE_PCT = 95  # the registration numbers' main shape (or their declared schemes) covers at least this share
 
 # What a detector does with a record (lc_ingest.repair).
 REPAIRED, WITHHELD, ANOMALOUS, PASSED = "repaired field", "withheld field", "anomalous record", "passed"
@@ -139,13 +140,19 @@ def judge(quality: dict, trial_settings: dict = None, today=None) -> dict:
     n = records if isinstance(records, int) and not isinstance(records, bool) else 0
     kinds = anomaly_kinds(quality, today or date.today(), s["fix_window_days"])
     shape, anomalous = quality.get("mainShapeShare"), quality.get("anomalousPct")
+    schemes = quality.get("schemeShare") if quality.get("numberSchemes") else None
     touched = sum(n_ for kind in (quality.get("actions") or {}).values() for a, n_ in kind.items() if a != PASSED)
     touched_pct = round(100.0 * touched / n, 4) if n else 0.0
     number = (int, float)
+
+    def at_least(value, low):
+        return isinstance(value, number) and not isinstance(value, bool) and value >= low
+
     checks = {"measured": records is not None,
               "enoughRecords": n >= s["min_records"],
               "statusUnmapped": quality.get("statusUnmapped") == 0,
-              "oneNumberShape": isinstance(shape, number) and not isinstance(shape, bool) and shape >= MAIN_SHAPE_PCT,
+              # one main shape, or (a source declaring its number schemes) that share matching one of them
+              "oneNumberShape": at_least(shape, MAIN_SHAPE_PCT) or at_least(schemes, MAIN_SHAPE_PCT),
               # a report from before this rule has no share yet: not judged as passing
               "anomalous": isinstance(anomalous, number) and not isinstance(anomalous, bool) and anomalous <= s["max_anomalous_pct"],
               "fixWindow": not any(k["inWindow"] for k in kinds.values())}

@@ -59,6 +59,19 @@ def test_too_few_records_never_pass_on_their_own():
     assert default["checks"]["enoughRecords"] is False
 
 
+def test_declared_number_schemes_pass_the_one_shape_check_and_ride_on_the_row():
+    # Colombia: a NIT or <chamber>-<matrícula>, by design (config/sources.yaml number_schemes)
+    schemes = {"NIT": 1_711_817, "chamber-matrícula": 621_698, "(none)": 0}
+    two = {**Q, "mainShapeShare": 71.0, "numberShapes": [["999999999", 1_711_817], ["99-999999", 243_402]]}
+    passed = row({**two, "numberSchemes": schemes, "schemeShare": 100.0})
+    assert passed["checks"]["oneNumberShape"] and passed["ready"]
+    assert passed["numberSchemes"] == schemes and passed["schemeShare"] == 100.0 and passed["mainShapeShare"] == 71.0
+    failed = row({**two, "numberSchemes": {**schemes, "(none)": 2_000_000}, "schemeShare": 53.8})
+    assert not failed["checks"]["oneNumberShape"] and not failed["ready"]
+    undeclared = row(two)
+    assert not undeclared["checks"]["oneNumberShape"] and "numberSchemes" not in undeclared
+
+
 def test_the_row_carries_what_the_fixer_reads_and_never_a_sample_or_a_contact_value():
     r = row(with_kind(DISSOLVED, 400, WITHHELD, "2026-11-28"))
     for k in ("fill", "addressFill", "skipped", "statusWords", "legalForms", "numberShapes", "passed", "withheldFields"):

@@ -33,7 +33,8 @@ the column names it has, never a value.
   entity per valid NIT (9 digits, 8 or 9 first, the DIAN check digit right), its active matrícula preferred. A row
   with no valid NIT is minted under its chamber and matrícula (CO-RUES), never merged on a guess: at worst one
   company is listed twice, never two companies as one. A row identified by a personal document (cédula,
-  passport, ...) is skipped.
+  passport, ...) is skipped. The registration number is so either the NIT or ``<chamber>-<matrícula>``: two
+  number schemes, declared in config/sources.yaml (number_schemes) for the trial's one-number-shape check.
 """
 
 from __future__ import annotations

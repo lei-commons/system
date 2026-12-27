@@ -1853,10 +1853,14 @@ sources:
     # Pennsylvania: one plain export, grouped by the job). A company has one matrícula per chamber it has been
     # domiciled in: one entity per valid NIT (DIAN check digit), minted under CO-NIT; a row without one is minted
     # under its chamber and matrícula (CO-RUES), never merged on a guess.
+    # number_schemes (docs/source-trials.md item 6): the registration number is, by design, either the NIT (9
+    # digits, 8 or 9 first; 71% of the trial's numbers) or <chamber>-<matrícula> (the matrícula without its leading
+    # zeros; 29%), so no single shape reaches 95%. The trial counts the numbers matching neither.
     pipeline: {stage: trial, job: ingest-co-rues, image: ingest-bulk, store: co-rues, records_as: co-rues,
                label: RUES chambers of commerce (Colombia), refresh: weekly,
                dataset: "RUES: personas jurídicas y entidades sin ánimo de lucro (datos.gov.co c82u-588k)",
-               attribution: "Source: Registro Único Empresarial y Social (RUES), Confecámaras and the chambers of commerce, via datos.gov.co, licensed under CC BY-SA 4.0; modified by lei-commons."}
+               attribution: "Source: Registro Único Empresarial y Social (RUES), Confecámaras and the chambers of commerce, via datos.gov.co, licensed under CC BY-SA 4.0; modified by lei-commons.",
+               number_schemes: {"NIT": '[89]\d{8}', "chamber-matrícula": '\d{1,2}-[1-9]\d{0,9}'}}
 
   - id: ca-bc-orgbook
     name: "British Columbia OrgBook BC (BC Registries)"
@@ -2744,10 +2748,17 @@ sources:
     # so production processes it once and never again). Minted under DE-HR with OffeneRegister's company number
     # (court code, register and number): a company that moved to another court's register is two records, never a
     # guessed merge. The download host (daten.offeneregister.de) is an assumption from the file's name.
+    # number_schemes (docs/source-trials.md item 6): the registration number is OffeneRegister's native company
+    # number, which starts with the court's name ("Hamburg HRB 150148", "Berlin (Charlottenburg) HRB 12345 B"), so
+    # its shape varies with the court (main shape 6%). It keeps the court because HRB numbers repeat across courts.
+    # Declared: <court> <register> <number>[ <suffix>], with the registers the mapper keeps (PR is dropped), and
+    # OffeneRegister's own company number (court code_register number) for a row without a native one.
     pipeline: {stage: trial, job: ingest-de-or, image: ingest-bulk, store: de-offeneregister,
                records_as: de-offeneregister, label: OffeneRegister.de (Germany, 2017-2019), refresh: never (frozen),
                dataset: "OffeneRegister.de: de_companies_ocdata.jsonl (retrieved 2017-2019)",
-               attribution: "Source: OffeneRegister.de (Open Knowledge Foundation Deutschland and OpenCorporates), a snapshot of the German commercial register retrieved in 2017-2019, licensed under CC BY 4.0; modified by lei-commons."}
+               attribution: "Source: OffeneRegister.de (Open Knowledge Foundation Deutschland and OpenCorporates), a snapshot of the German commercial register retrieved in 2017-2019, licensed under CC BY 4.0; modified by lei-commons.",
+               number_schemes: {"court register number": '\S.* (HRB|HRA|VR|GnR) \d+( [A-Za-z]{1,3})?',
+                                "OffeneRegister company number": '[A-Z][0-9A-Z]*_(HRB|HRA|VR|GnR)\d+'}}
 
   - id: ru-fns-rsmp
     name: "Russia Federal Tax Service unified register of small and medium enterprises"

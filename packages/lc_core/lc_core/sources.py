@@ -13,6 +13,11 @@ etc within the test mode before processing them into production database"):
 - production: the snapshot merges it, and it is never measured again. A source moves to production once, by a
   pull request that changes its stage, which the owner approves on the admin page (config/** is sensitive).
 See docs/source-trials.md.
+
+A pipeline may declare ``number_schemes``: {scheme name: full-match regex} for a register whose numbers come in
+more than one legitimate shape (Colombia's NIT or chamber-matrícula; Germany's court name before the number). A
+trial counts the numbers matching each (lc_ingest.quality) and the one-number-shape check accepts 95% matching any
+(lc_core.trial_checks). A bad pattern fails the registry's load.
 """
 
 from __future__ import annotations
@@ -60,12 +65,43 @@ def pipelines(path=None) -> list:
         record_url = pipeline.get("record_url")
         if record_url and not record_url.startswith("https://"):
             raise ValueError(f"source {source['id']}: record_url must be an https address")
+        schemes = _number_schemes(source["id"], pipeline.get("number_schemes"))
         out.append({"id": source["id"], "name": source.get("name"), "country": source.get("country"),
                     "licence": source.get("licence"), "cadence": source.get("cadence"), "status": source.get("status"),
                     "url": source.get("url"), "terms_url": source.get("terms_url"), "record_url": record_url,
                     **{k: pipeline[k] for k in REQUIRED}, "relationships": pipeline.get("relationships"), "role": role,
-                    "stage": pipeline["stage"]})
+                    "stage": pipeline["stage"], "number_schemes": schemes})
     return out
+
+
+SCHEMES_MAX = 10  # declared number schemes per source
+NO_SCHEME = "(none)"  # lc_ingest.quality's count of the numbers matching no declared scheme
+
+
+def _number_schemes(source_id: str, config) -> dict | None:
+    """A pipeline's ``number_schemes``, checked: a mapping of up to SCHEMES_MAX names to regular expressions that
+    compile (each matched against the whole registration number). None when the pipeline declares none."""
+    if config is None:
+        return None
+    if not isinstance(config, dict) or not config:
+        raise ValueError(f"source {source_id}: number_schemes must be a non-empty mapping of scheme name to pattern")
+    if len(config) > SCHEMES_MAX:
+        raise ValueError(f"source {source_id}: number_schemes declares more than {SCHEMES_MAX} schemes")
+    for name, pattern in config.items():
+        if not isinstance(name, str) or not name.strip() or name == NO_SCHEME:
+            raise ValueError(f"source {source_id}: number_schemes has a bad scheme name {name!r}")
+        if not isinstance(pattern, str) or not pattern:
+            raise ValueError(f"source {source_id}: number_schemes.{name} must be a pattern (a string)")
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise ValueError(f"source {source_id}: number_schemes.{name} is not a valid pattern ({exc})") from None
+    return dict(config)
+
+
+def number_schemes(source_id: str, path=None) -> dict:
+    """The registration-number schemes a source declares ({name: pattern}), {} if none or not in the registry."""
+    return next((p["number_schemes"] or {} for p in pipelines(path) if p["id"] == source_id), {})
 
 
 def merge_order(path=None) -> list:

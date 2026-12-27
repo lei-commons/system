@@ -39,7 +39,9 @@ function checks(t, d) {
     ["Every status word mapped", !!c.statusUnmapped],
     [`Anomalous records, never published: ${share(j.anomalousPct)} (at most ${s.max_anomalous_pct}%)`, !!c.anomalous],
     [waiting.length ? `Anomalies still in their fix window: ${shown}` : "No anomaly still in its fix window", !!c.fixWindow],
-    [`One main shape of registration number (${pct(q.mainShapeShare)}; at least ${d.mainShapePct}%)`, !!c.oneNumberShape],
+    [`One main shape of registration number (${pct(q.mainShapeShare)}`
+      + (q.numberSchemes ? `, or ${pct(q.schemeShare)} matching a declared scheme` : "")
+      + `; at least ${d.mainShapePct}%)`, !!c.oneNumberShape],
   ].concat(j.likelyMappingBug ? [[`Fixed, withheld or anomalous: ${share(j.touchedPct)}, over ${s.fixer_issue_pct}%: likely a mapping bug`, false]] : []);
 }
 
@@ -110,7 +112,9 @@ function trialCard(t, d) {
       h("div", {}, h("div", { class: "action-label" }, "Why rows were skipped"), pairs(Object.entries(q.skipped || {}), "None."),
         h("div", { class: "action-label" }, "Anomalies (share of records, and what the repair does)"), pairs(anomalyRows(t), "None.")),
       h("div", {}, h("div", { class: "action-label" }, "Status words"), pairs(q.statusWords, "None."),
-        h("div", { class: "action-label" }, "Registration number shapes"), pairs(q.numberShapes, "None.")),
+        h("div", { class: "action-label" }, "Registration number shapes"), pairs(q.numberShapes, "None."),
+        q.numberSchemes ? h("div", { class: "action-label" }, "Declared number schemes (config/sources.yaml)") : null,
+        q.numberSchemes ? pairs(Object.entries(q.numberSchemes), "None.") : null),
       h("div", {}, h("div", { class: "action-label" }, "Legal forms"), pairs(q.legalForms, "None."),
         h("div", { class: "action-label" }, "Countries"), pairs(q.countries, "None."))) : null,
     anomalyBox(t.anomalies, { days: (d.settings || {}).fix_window_days, today: d.today }),
