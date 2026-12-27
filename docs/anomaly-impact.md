@@ -91,5 +91,10 @@ The reports are in the private impact bucket, under the day. The bucket's lifecy
 
 They never show a contact-like value or an address.
 
+**Admin page.** The owner reads each day's report in full on the admin page's Reports tab (docs/admin.md,
+"Reports"; owner, 2026-12-27). Once marked read there, the site removes that day's reports
+`reports.remove_after_read_days` later (config/site.yaml, default 7). The site can list, read, write and delete
+objects in the impact bucket for this, nothing more.
+
 **Status report.** The private status report prints the summary compactly. The status identity can read the
 impact bucket, nothing more there.

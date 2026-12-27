@@ -98,9 +98,12 @@ locals {
       "roles/storage.objectUser" = ["budget-guard", "site"]
     }
     # The anomaly impact replay's reports (impact.tf): only the replay writes them (objectUser, so a rerun the same
-    # day overwrites its day); the private status report reads them.
+    # day overwrites its day); the private status report reads them. The site shows them on the admin page's
+    # Reports tab (lc_site.reports; owner, 2026-12-27): it lists and reads them, writes a report's read mark
+    # (<day>/read.json) and deletes a report the owner read more than config/site.yaml
+    # reports.remove_after_read_days ago, so it needs objectUser on this bucket alone (no project role).
     impact = {
-      "roles/storage.objectUser"   = ["impact"]
+      "roles/storage.objectUser"   = ["impact", "site"]
       "roles/storage.objectViewer" = ["status"]
     }
   }

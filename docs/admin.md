@@ -27,6 +27,8 @@ separate owner console (`owner-console`, its own run.app address) was retired on
   (`private-repos/owner-approval.yml`, installed by `private-repos/install.sh`); GitHub's free plan can't protect
   their branches, so there the session never merges a sensitive change without it;
 - **Log**: the decision log, a day at a time, with the day's summary first (owner, 2026-11-22; see below);
+- **Reports**: reports the system writes for the owner, read here rather than outside the system (owner,
+  2026-12-27; see below). For now the anomaly impact replay's (docs/anomaly-impact.md);
 - **Second factor**: set up the authenticator, or rotate its key.
 
 The rest of the site (Search, Graph explorer, Dashboards, Data) stays at `/`. It is still private behind IAP;
@@ -47,6 +49,7 @@ each morning with the jobs' decisions and anchored in Rekor with the snapshot:
 | Every deploy, when it finishes (done, failed or stopped) | `.github/workflows/changes.yml` | `github:deploy-<name>` |
 | Every Terraform apply (counts and resource types) | `bootstrap/bootstrap.sh` | `owner` |
 | The budget guard's pause | the budget guard | `service:budget-guard` |
+| A report removed after it was read (Reports) | the site | `service:site` |
 
 The owner shows as `owner`, never their email, because the log becomes public with the rest of the system.
 Before 2026-11-22 admin actions and the guard's pauses were kept beside the chain (`owner-control/`,
@@ -66,6 +69,36 @@ change it records: a failure to write is itself logged (`decision-unrecorded`) o
    the owner's authenticator app (RFC 6238, `lc_core.totp`). A code works once across every service; five
    wrong codes lock all services out for five minutes (the count is kept in the control bucket, so a restart
    doesn't reset it). Every action, and every refused code, is recorded in the decision log (never the code).
+   One step takes no code (owner, 2026-12-27): marking a report read on the Reports page. It changes nothing but
+   when the report is removed; IAP's re-authentication still guards it, and it is recorded like every action.
+
+## Reports
+
+`lc_site.reports`; owner, 2026-12-27: "Make anomaly report available under admin/reports tab rather than an
+external claude report. Once admin marks that as read (no need for 2-fa for that action), it can be removed after
+"n" days (default to 7)."
+
+- **What it lists.** Every report, newest first, read or unread, with its headline figures. A report kind is a
+  private bucket of its own with one report per day under `<day>/` (`lc_site.reports.KINDS`). The only kind so far
+  is the anomaly impact replay: a day with a `summary.json` in the impact bucket.
+- **One report.** `#/reports/anomaly-impact?id=<day>` shows it in full: the totals (records, anomalous records
+  and their share, records published with a field withheld or repaired, sources over the limit), the kinds (kind,
+  actions, count, top sources), the withheld fields, and every source as an expandable row with its kinds and
+  example traces (up to 10 per kind, from the source's own report). Examples show only the directory ID, the
+  register number, the kind, field, action, reason and rule, and an offending value only for date and name-shape
+  kinds, as the job wrote it. Never a contact-like value or an address.
+- **Mark as read.** `POST /api/v1/admin/reports/read` `{"kind", "id"}`, same-origin JSON, no code. It writes
+  `<day>/read.json` (`readAt`, `by: owner`, and the report's run, so a rerun the same day is unread again) and
+  records `report-read:<kind>/<day>` in the decision log.
+- **Removal.** A report read more than `reports.remove_after_read_days` ago (config/site.yaml, default 7) is
+  removed when the Reports list is next asked for (checked at most once an hour): every object under its day is
+  deleted, and `report-removed:<kind>/<day>` recorded. An unread report is never removed this way; the bucket's
+  own lifecycle (`anomaly_impact.report_retain_days`) still deletes every report in the end.
+- **Access.** The site may list, read, write and delete objects in the impact bucket (`objectUser` on that bucket
+  alone, infra/terraform/iam.tf), applied by the owner's bootstrap rerun. Until then the page shows the kind as
+  unreadable.
+- **A new kind.** A `DayReports` subclass in `lc_site.reports`, its bucket and the site's access to it in
+  Terraform, and its detail view in `static/views/reports.js`.
 
 ## The key
 
