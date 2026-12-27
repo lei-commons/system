@@ -1,8 +1,10 @@
 // The router: #/ search, #/entity/ID, #/graph/ID, #/dashboards, #/data/DATE, and in the admin area (/admin/)
-// #/system, #/sources/FILTER, #/trials, #/issues, #/log/DAY, #/reports/KIND?id=ID, #/approvals and #/security. The admin area is the same app at another
-// path: the load balancer sends /admin/ and /api/v1/admin/ to a backend where IAP asks for a recent 2-step
-// sign-in. Its tabs show only to an admin.
+// #/system, #/sources/FILTER, #/trials, #/issues, #/log/DAY, #/reports/KIND?id=ID, #/approvals and #/security. The
+// admin area is the same app at another path: the load balancer sends /admin/ and /api/v1/admin/ to a backend where
+// IAP asks for a recent 2-step sign-in. The header shows it as one "Admin" tab, only to an admin; inside it, its
+// sections are listed beside the page (admin-nav.js). #/admin opens it from anywhere.
 import { api, h, errorBox, loadSourceNames, ADMIN } from "./lib.js";
+import { adminShell } from "./admin-nav.js";
 
 const PUBLIC_VIEWS = {
   search: () => import("./views/search.js"),
@@ -47,6 +49,11 @@ function parse() {
   const parts = path.split("/").filter(Boolean);
   // A page of the other area, reached by an old link, opens there.
   const other = ADMIN ? PUBLIC_VIEWS : ADMIN_VIEWS;
+  if (parts[0] === "admin") {
+    if (!ADMIN) location.replace("/admin/");
+    else location.replace("#/" + HOME);
+    return null;
+  }
   if (parts[0] && other[parts[0]]) {
     location.replace((ADMIN ? "/" : "/admin/") + location.hash);
     return null;
@@ -59,7 +66,12 @@ async function route() {
   const parsed = parse();
   if (!parsed) return;
   const { name, arg, params } = parsed;
-  for (const a of document.querySelectorAll("#nav a")) a.classList.toggle("active", a.dataset.route === (name === "entity" ? "search" : name));
+  const current = ADMIN ? "admin" : name === "entity" ? "search" : name;
+  for (const a of document.querySelectorAll("#nav a")) {
+    a.classList.toggle("active", a.dataset.route === current);
+    if (a.dataset.route === current) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
   if (cleanup) {
     try { cleanup(); } catch (_) { /* a view's cleanup must never block navigation */ }
     cleanup = null;
@@ -67,7 +79,7 @@ async function route() {
   // Each page draws into a container of its own: a page's late refresh (after an action, or a slow request)
   // lands in its own container, which is no longer shown once the owner has moved on, never over the next page.
   const root = h("div", { class: "view-page" });
-  document.getElementById("view").replaceChildren(root);
+  document.getElementById("view").replaceChildren(ADMIN ? adminShell(name, root) : root);
   root.replaceChildren(h("div", { class: "wrap" }, h("div", { class: "skeleton", style: { height: "120px" } })));
   const mine = ++routed;
   try {

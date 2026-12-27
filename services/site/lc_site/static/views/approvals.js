@@ -43,7 +43,10 @@ function approveForm(pr, reload) {
       status.textContent = `${result.ok ? "✓" : "✕"} ${result.message}`;
       button.disabled = false;
       code.value = "";
-      if (result.ok) setTimeout(reload, 1500);
+      if (result.ok) {
+        window.dispatchEvent(new Event("lc-counts")); // the Admin tab's waiting count
+        setTimeout(reload, 1500);
+      }
     },
   }, h("div", { class: "action-fields" }, reason, code, button), status);
 }
