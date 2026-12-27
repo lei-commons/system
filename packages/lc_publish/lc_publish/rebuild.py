@@ -2,6 +2,7 @@
 
     python -m lc_publish.rebuild --date 2026-11-20 --bucket example-project-snapshots [--out DIR]
     python -m lc_publish.rebuild --date 2026-11-20 --dir ./mirror [--require-signature]
+    python -m lc_publish.rebuild --date 2026-11-20 --bucket ... --mode auto [--released "2026-11-19 2026-11-20"]
 
 ``--dir`` is a copy of the bucket's layout (parts/, <date>/...), or files as downloaded from the
 site's recipe API or the GitHub releases: one folder per day, holding its manifest and its files by
@@ -18,6 +19,11 @@ way. The tool:
    them with the day's manifest. With --out it also writes the day's parts.
 Memory stays small: everything is a stream ordered by (shard, id), and the full snapshot's parts, all open at once
 for the merge, are read in small batches.
+
+A full rebuild reads every record, which takes a GitHub runner about half an hour, so the nightly verify does it once
+per chain (``--mode auto``, ``plan``: when the next full snapshot is released, the day before it is rebuilt) and on
+the other nights runs the light check (``check_chain``): everything above except reading the full snapshot's parts
+and recomputing the records' roots (owner, 2026-12-27: the releases repository's Actions minutes).
 """
 
 from __future__ import annotations
@@ -33,7 +39,8 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 from lc_core.snapshot_format import (CHANGES_KIND, ENTITY_KIND, RELATIONSHIP_CHANGES_KIND, RELATIONSHIP_GROUP,
-                                     RELATIONSHIP_KIND, SHARDS, FormatError, from_anchor, group_of, part_name, shard_of)
+                                     RELATIONSHIP_KIND, SHARDS, FormatError, check_manifest, from_anchor, group_of,
+                                     part_name, shard_of)
 
 from .merkle import StreamingRoot, leaf, root
 from .snapshot import ENTITY_SCHEMA, RELATIONSHIP_SCHEMA, sha256_file
@@ -260,7 +267,7 @@ def rebuild(store, date, out=None, require_signature=False, log=print) -> dict:
     snapshot_root = root([roots[n].digest() for n in sorted(roots)])
     if snapshot_root != manifest["snapshotRoot"]:
         problems.append(f"snapshot root {snapshot_root} isn't the manifest's {manifest['snapshotRoot']}")
-    report = {"date": date, "anchor": chain[0]["date"], "days": [m["date"] for m in chain], "parts": len(roots),
+    report = {"mode": "full", "date": date, "anchor": chain[0]["date"], "days": [m["date"] for m in chain], "parts": len(roots),
               "records": sum(c for n, c in counts.items() if not n.startswith(RELATIONSHIP_GROUP)),
               "relationships": sum(c for n, c in counts.items() if n.startswith(RELATIONSHIP_GROUP)),
               "snapshotRoot": snapshot_root, "signatures": signatures, "ok": not problems, "problems": problems[:20]}
@@ -268,6 +275,113 @@ def rebuild(store, date, out=None, require_signature=False, log=print) -> dict:
     if problems:
         raise VerifyError(f"{date} doesn't match its manifest: {problems[0]}")
     return report
+
+
+CHANGE_COUNTS = {(CHANGES_KIND, "add"): "added", (CHANGES_KIND, "change"): "changed", (CHANGES_KIND, "delete"): "deleted",
+                 (RELATIONSHIP_CHANGES_KIND, "add"): "relationshipsAdded",
+                 (RELATIONSHIP_CHANGES_KIND, "change"): "relationshipsChanged",
+                 (RELATIONSHIP_CHANGES_KIND, "delete"): "relationshipsDeleted"}
+
+
+def _check_day(store, m, previous) -> int:
+    """One day of the light check: its manifest adds up and its change files are what it says. Returns the number of
+    change rows read. ``previous`` is the day before's manifest (its base), or None."""
+    date = m["date"]
+    try:
+        check_manifest(m)
+    except FormatError as exc:
+        raise VerifyError(f"{date}: {exc}") from exc
+    entity = sum(p["records"] for p in m["parts"] if not p["name"].startswith(RELATIONSHIP_GROUP))
+    related = sum(p["records"] for p in m["parts"] if p["name"].startswith(RELATIONSHIP_GROUP))
+    if (entity, related) != (m["records"], m["relationships"]):
+        raise VerifyError(f"{date}: its parts hold {entity} records and {related} relationships; the manifest says "
+                          f"{m['records']} and {m['relationships']}")
+    if root([bytes.fromhex(p["root"].split(":", 1)[1]) for p in sorted(m["parts"], key=lambda p: p["name"])]) != m["snapshotRoot"]:
+        raise VerifyError(f"{date}: the snapshot root isn't the root of its parts' roots")
+    if m["kind"] == "full":
+        objects = {f["name"]: f.get("object") for f in m["files"]}
+        for p in m["parts"]:
+            if objects.get(p["name"]) != p.get("object"):
+                raise VerifyError(f"{date}: part {p['name']} isn't among the day's files")
+    changes = m["changes"]
+    shards = (m.get("layout") or {}).get("shards", SHARDS)
+    counted = dict.fromkeys(CHANGE_COUNTS.values(), 0)
+    names, rows = [], 0
+    for kind, key in ((CHANGES_KIND, KEYS[ENTITY_KIND]), (RELATIONSHIP_CHANGES_KIND, KEYS[RELATIONSHIP_KIND])):
+        files = [f for f in m["files"] if f["kind"] == kind]
+        names += [f["name"] for f in files]
+        last = None
+        for k, row in _keyed((r for f in files for r in _rows(store, f, date)), key, shards):
+            if last is not None and k <= last:
+                raise VerifyError(f"{date}: changes out of order at {k[1]}")
+            last = k
+            name = CHANGE_COUNTS.get((kind, row.get("op")))
+            if name is None:
+                raise VerifyError(f"{date}: unknown change {row.get('op')!r} for {k[1]}")
+            counted[name] += 1
+            rows += 1
+    if sorted(names) != sorted(changes.get("files") or []):
+        raise VerifyError(f"{date}: its change files aren't the ones the manifest lists")
+    wrong = [f"{n} {counted[n]} (manifest {changes.get(n, 0)})" for n in counted if counted[n] != int(changes.get(n, 0))]
+    if wrong:
+        raise VerifyError(f"{date}: the change files don't add up to the manifest's counts: " + ", ".join(wrong))
+    if previous is not None:
+        for total, plus, minus in (("records", "added", "deleted"), ("relationships", "relationshipsAdded", "relationshipsDeleted")):
+            if previous[total] + counted[plus] - counted[minus] != m[total]:
+                raise VerifyError(f"{date}: {previous[total]} {total} the day before, {counted[plus]} added and "
+                                  f"{counted[minus]} deleted don't make the manifest's {m[total]}")
+    return rows
+
+
+def check_chain(store, date, require_signature=False, log=print) -> dict:
+    """The light check of ``date``: everything a full rebuild checks except recomputing the records' roots.
+
+    For every day from the full snapshot ``date`` starts from (``anchor``) to ``date``: the chain of ``base`` links
+    and roots, each manifest's signature, each change file's SHA-256, its rows in order with known operations and
+    counting exactly the manifest's added, changed and deleted, the day's totals following from the day before's,
+    its parts adding up to its totals, and its snapshot root being the root of its parts' roots. The full
+    snapshot's parts aren't read (they are the bulk of a rebuild); the weekly full rebuild reads them
+    (``plan``). Raises VerifyError (or FormatError) if anything doesn't add up.
+    """
+    manifest = store.read_manifest(date)
+    if manifest is None:
+        raise VerifyError(f"no manifest for {date}")
+    chain = from_anchor(store.read_manifest, manifest)
+    signatures = {m["date"]: check_signature(store, m["date"], require_signature) for m in chain}
+    base = chain[0].get("base")
+    previous = store.read_manifest(base["date"]) if base else None
+    if base and (previous is None or previous["snapshotRoot"] != base["snapshotRoot"]):
+        previous = None  # the anchor's own base was pruned or belongs to an old chain: nothing to add up against
+    rows = 0
+    for m in chain:
+        rows += _check_day(store, m, previous)
+        previous = m
+    report = {"mode": "light", "date": date, "anchor": chain[0]["date"], "days": [m["date"] for m in chain],
+              "parts": len(manifest["parts"]), "records": manifest["records"], "relationships": manifest["relationships"],
+              "changeRows": rows, "snapshotRoot": manifest["snapshotRoot"], "signatures": signatures, "ok": True,
+              "problems": []}
+    log(json.dumps(report, indent=2))
+    return report
+
+
+def plan(read_manifest, date, released=()) -> dict:
+    """What a night's verify does: the light check of ``date``, and a full rebuild when a week's chain has ended.
+
+    A chain ends when the next full snapshot is released: then the day before that full snapshot (its ``base``) is
+    rebuilt in full, which checks the whole finished chain, its full snapshot's parts included, against that day's
+    signed roots. A full snapshot with no base starts a chain with nothing before it: it is rebuilt itself.
+    ``released`` are the days released since the last verify (the release workflow passes them), so a full
+    snapshot released together with later days still gets its chain's rebuild.
+    """
+    full, why = None, None
+    for day in sorted(set(released) | {date}):
+        m = read_manifest(day)
+        if m is None or m.get("kind") != "full":
+            continue
+        base = m.get("base")
+        full, why = ((base["date"], f"{day} started a new chain: the chain ending {base['date']} is rebuilt in full")
+                     if base else (day, f"{day} is a full snapshot with no day before it"))
+    return {"light": date, "full": full, "why": why or "no chain ended: the light check only"}
 
 
 def _write(writers, out, name, rows, schema):
@@ -288,6 +402,11 @@ def main(argv=None) -> int:
     where.add_argument("--dir")
     ap.add_argument("--out")
     ap.add_argument("--require-signature", action="store_true")
+    ap.add_argument("--mode", choices=("full", "light", "auto"), default="full",
+                    help="full: rebuild the day (the default); light: check_chain; auto: the light check, plus the full "
+                         "rebuild of a chain that has just ended (plan). light and auto print a list of reports")
+    ap.add_argument("--released", default="", help="auto: the days released since the last verify, space-separated")
+    ap.add_argument("--plan", action="store_true", help="print what --mode auto would do, and stop")
     a = ap.parse_args(argv)
     if a.bucket:
         from google.cloud import storage
@@ -297,7 +416,19 @@ def main(argv=None) -> int:
     else:
         work, store = None, DirStore(a.dir)
     try:
-        rebuild(store, a.date, a.out, a.require_signature)
+        if a.plan:
+            print(json.dumps(plan(store.read_manifest, a.date, a.released.split())))
+        elif a.mode == "full":
+            rebuild(store, a.date, a.out, a.require_signature)
+        else:
+            reports = []
+            todo = plan(store.read_manifest, a.date, a.released.split()) if a.mode == "auto" else {"light": a.date}
+            try:
+                if todo.get("full"):
+                    reports.append(rebuild(store, todo["full"], a.out, a.require_signature, log=lambda r: None))
+                reports.append(check_chain(store, todo["light"], a.require_signature, log=lambda r: None))
+            finally:
+                print(json.dumps(reports, indent=2))
     except (VerifyError, FormatError) as exc:
         print(f"FAILED: {exc}", file=sys.stderr)
         return 1

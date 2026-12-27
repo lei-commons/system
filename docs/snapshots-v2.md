@@ -81,6 +81,21 @@ signs the manifest (Sigstore), so the signed snapshot root covers every record o
 4. Recompute every part root and the snapshot root for D and compare them with D's signed
    manifest. Optionally write D's parts.
 
+**The nightly verify** (releases `verify.yml`, owner 2026-12-27). A full rebuild reads every record, about half
+an hour on a GitHub runner, and the private repositories share one monthly quota of Actions minutes. So the
+release workflow starts verify right after it releases a day, with the days it released, and verify runs
+`--mode auto`:
+- **every night, the light check** of the newest day (`check_chain`): the chain back to its full snapshot, every
+  manifest's signature, every change file's SHA-256, its rows in order with known operations and counting exactly
+  the manifest's added, changed and deleted, each day's totals following from the day before's, its parts adding
+  up to its totals, and its snapshot root being the root of its parts' roots. It reads no full-snapshot parts and
+  recomputes no record roots: a few minutes.
+- **once per chain, the full rebuild** (`plan`): when a new full snapshot is released (normally every
+  `full_every_days`), the day before it, the last day of the chain just ended, is rebuilt in full as above,
+  which checks that whole chain, its full snapshot's parts included, against that day's signed roots. A full
+  snapshot with no base (a new chain with nothing before it) is rebuilt itself.
+- `--mode full` (the default) still rebuilds any day on demand.
+
 ## Fetching a day's whole directory
 
 Most days publish only their changes, so every fetch path can assemble any kept day:
