@@ -31,6 +31,7 @@ from .bulk_batch3 import _address
 from .countries import country_code
 from .gleif import Skip
 from .owner_supplied import fetch_for, locate_for, snapshot_read, tidy
+from .repair import usable_name
 
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -188,7 +189,9 @@ def il_company_record(row: dict) -> dict:
     hebrew, english = _clean(row.get("name_he")), _clean(row.get("name_en"))
     if not IL_NUMBER.fullmatch(number) or not (hebrew or english):
         raise Skip("no company number or name")
-    name = hebrew or english
+    # Both names are registered. When the Hebrew one is unusable (a dot, a dash: 2026-12-27 trial) and the English
+    # one isn't, the English one is the legal name; otherwise the Hebrew one is kept and screened as it is.
+    name = english if english and not usable_name(hebrew) and usable_name(english) else (hebrew or english)
     foreign = kind.startswith(IL_FOREIGN)
     street = " ".join(x for x in (_clean(row.get("street")), _clean(row.get("house_number"))) if x)
     town = _clean(row.get("town"))

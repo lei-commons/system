@@ -175,3 +175,15 @@ def test_israel_companies_read_more_countries_and_never_guess():
     assert Screen(date(2026, 12, 27)).record(record) is not None
     unknown = il_company_record({**row, "number": "560000003", "country": ""})
     assert not unknown.get("legalAddress")  # nothing to say where it is: still anomalous, never guessed
+
+
+def test_israel_companies_fall_back_to_the_english_name_only_when_the_hebrew_one_is_unusable():
+    from lc_ingest.bulk_batch8 import il_company_record
+
+    row = {"number": "512926593", "type": "ישראלית חברה פרטית", "status": "פעילה", "country": "ישראל"}
+    dotted = il_company_record({**row, "name_he": ".", "name_en": "EXAMPLE LTD"})
+    assert dotted["legalName"] == "EXAMPLE LTD" and dotted["otherNames"] == []
+    both = il_company_record({**row, "name_he": "דוגמה בע~מ", "name_en": "EXAMPLE LTD"})
+    assert both["legalName"] == "דוגמה בע~מ" and both["otherNames"] == ["EXAMPLE LTD"]
+    neither = il_company_record({**row, "name_he": ".", "name_en": "-"})
+    assert neither["legalName"] == "."  # left for the screen to mark anomalous, never invented
