@@ -37,6 +37,7 @@ main:
         - ingest-pe-ruc
         - ingest-ua
         - ingest-ar
+        - ingest-il-npo
         - ingest-tx
         - ingest-cy
         - ingest-gb-ccew
@@ -45,7 +46,9 @@ main:
         - ingest-tw-tax
         - ingest-ca-cra
         - ingest-nl-anbi
+        - ingest-nz-charities
         - ingest-gb-oscr
+        - ingest-gb-ccni
         - ingest-us-fdic
         - ingest-us-ncua
       - failed: []
@@ -262,15 +265,12 @@ main:
         - ingest-us-fl
         - ingest-se
         - ingest-il-ica
-        - ingest-il-npo
         - ingest-pl-krs
         - ingest-co-rues
         - ingest-ch-bl
         - ingest-lt
         - ingest-md
         - ingest-au-acnc
-        - ingest-nz-charities
-        - ingest-gb-ccni
         - ingest-gb-fts
         - ingest-gb-govuk
         - ingest-de-or

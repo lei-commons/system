@@ -1715,7 +1715,7 @@ sources:
       verified: false
     # Built 2026-12-20 on trial: lc_ingest.bulk_batch8 ISRAEL_NPO, the owner-supplied bundle in intake/il-ica-npo/.
     # Minted under IL-ICA (the Corporations Authority's corporation numbers), as il-ica is (see il-ica).
-    pipeline: {stage: trial, job: ingest-il-npo, image: ingest-bulk, store: il-ica-npo, records_as: il-ica-npo,
+    pipeline: {stage: production, job: ingest-il-npo, image: ingest-bulk, store: il-ica-npo, records_as: il-ica-npo,
                label: Israel non-profits (Corporations Authority), refresh: when the owner adds a download,
                dataset: "Registers of amutot and public-benefit companies (data.gov.il)",
                attribution: "Source: Israeli Corporations Authority, registers of amutot and public-benefit companies (data.gov.il); modified by lei-commons."}
@@ -2480,7 +2480,7 @@ sources:
     # api.page_size (at most api.max_pages), once a week. Only the fields in NZ_FIELDS are written as each page is read:
     # email, telephone, fax, address lines and officers never are. The host (www.odata.charities.govt.nz) and its
     # https answer are from the open-data page's examples, an assumption until the first trial run.
-    pipeline: {stage: trial, job: ingest-nz-charities, image: ingest-bulk, store: nz-charities,
+    pipeline: {stage: production, job: ingest-nz-charities, image: ingest-bulk, store: nz-charities,
                records_as: nz-charities, label: Charities Register (New Zealand), refresh: weekly,
                dataset: "Charities Register open data (OData Organisations)",
                attribution: "Contains data from the Charities Register (Charities Services, Department of Internal Affairs), licensed under CC BY 3.0 NZ; modified by lei-commons.",
@@ -2566,7 +2566,7 @@ sources:
     # Built 2026-12-22 on trial: lc_ingest.bulk_batch10 NI_CHARITIES, the owner-supplied bundle in intake/gb-ccni/
     # (data-downloads' tools/clean_ccni.py). Minted under GB-CCNI. The export's company numbers are all 0, so a
     # charitable company isn't joined to its Companies House record: it may be listed twice, never merged by guess.
-    pipeline: {stage: trial, job: ingest-gb-ccni, image: ingest-bulk, store: gb-ccni, records_as: gb-ccni,
+    pipeline: {stage: production, job: ingest-gb-ccni, image: ingest-bulk, store: gb-ccni, records_as: gb-ccni,
                label: Charity Commission for Northern Ireland, refresh: when the owner adds an export,
                dataset: "Register of charities, Charity Commission for Northern Ireland (charity search export)",
                attribution: "Contains public sector information licensed under the Open Government Licence v3.0 (Charity Commission for Northern Ireland)."}
