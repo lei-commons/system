@@ -28,6 +28,7 @@ from lc_core.directory_id import mint
 
 from .bulk import Profile, _clean, plain_csv
 from .bulk_batch3 import _address
+from .countries import country_code
 from .gleif import Skip
 from .owner_supplied import fetch_for, locate_for, snapshot_read, tidy
 
@@ -144,7 +145,8 @@ def tx_record(row: dict) -> dict:
         # A certificate of authority's date isn't the foreign entity's incorporation: kept for Texas entities only.
         "incorporationDate": (charter or None) if record_type == "U" else None,
         "legalAddress": _address(addressLines=[address] if address else [], city=city, region=state,
-                                 postalCode=_clean(row.get("zip")), country="US" if len(state) == 2 else "")
+                                 postalCode=_clean(row.get("zip")),
+                                 country="US" if len(state) == 2 else (country_code(state) or ""))
         if address or city else None,
         "recordMode": "mirror",
     }

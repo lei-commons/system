@@ -24,6 +24,7 @@ from datetime import date
 
 from lc_core.directory_id import mint
 
+from .countries import japanese_country
 from .pipeline import Skip
 
 RA = "RA001075"  # GLEIF: Japan, Corporate Number Publication Site
@@ -118,7 +119,9 @@ def nta_record(row: dict) -> dict:
         # does business here.
         # A foreign company's legal address is its head office abroad. Its address in Japan is an office
         # here, not its headquarters, so it isn't given as either (accuracy before coverage).
-        "legalAddress": ({"addressLines": [outside]} if outside else {}) if foreign else domestic,
+        # Its country is read from the start of that address when it names one exactly (countries.JA_NAMES).
+        "legalAddress": ({k: v for k, v in {"addressLines": [outside], "country": japanese_country(outside)}.items() if v}
+                         if outside else {}) if foreign else domestic,
         "recordMode": "mirror",
     }
     return record

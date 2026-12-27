@@ -30,6 +30,7 @@ import re
 
 from lc_core.directory_id import mint
 
+from .countries import jurisdiction_of
 from .gleif import Skip
 
 NY_GLEIF_REGISTRY, NY_REGISTRY = "RA000628", "US-NY-DOS"
@@ -74,11 +75,12 @@ def ny_record(row: dict) -> dict:
                "city": _clean(row.get("location_city")).upper(), "region": state,
                "postalCode": _clean(row.get("location_zip")), "country": "US" if state in US_CODES else ""}
     jurisdiction = US_STATES.get(_clean(row.get("jurisdiction")))
+    abroad = None if jurisdiction else jurisdiction_of(row.get("jurisdiction"))  # 'CANADA', 'Cayman Islands'
     record = {
         "directoryId": mint("US", NY_GLEIF_REGISTRY, number),
         "legalName": name,
         "legalForm": _clean(row.get("entity_type")),
-        "legalJurisdiction": f"US-{jurisdiction}" if jurisdiction else None,
+        "legalJurisdiction": f"US-{jurisdiction}" if jurisdiction else abroad,
         "registrationAuthority": NY_REGISTRY,
         "registrationNumber": number,
         "legalStatus": "Active",  # the dataset lists active corporations only

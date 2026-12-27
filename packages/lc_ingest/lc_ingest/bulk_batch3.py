@@ -37,6 +37,7 @@ from datetime import date
 from lc_core.directory_id import mint
 
 from .bulk import Profile, _clean, ckan_resource
+from .countries import country_code
 from .gleif import Skip
 
 DELIMITERS = (",", ";", "\t", "|")
@@ -663,7 +664,7 @@ def nppes_record(row: dict) -> dict:
         "legalAddress": _address(city="" if foreign else _clean(row.get("city")).upper(),
                                  region="" if foreign else _clean(row.get("state")).upper(),
                                  postalCode="" if foreign or len(postcode) != 5 else postcode,
-                                 country="" if foreign else "US"),
+                                 country=(country_code(_clean(row.get("country"))) or "") if foreign else "US"),
         "recordMode": "mirror",
     }
 

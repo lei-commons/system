@@ -79,8 +79,7 @@ def test_a_long_name_is_fixed_first_and_anomalous_only_when_no_fix_works():
 
 
 @pytest.mark.parametrize("name,kind", [("", "name shorter than 2 characters"), ("X", "name shorter than 2 characters"),
-                                       ("1234", "name without letters"), ("BAD � CO", "name with undecodable characters (wrong encoding?)"),
-                                       ("SEE www.example.org", "name holding a web address")])
+                                       ("1234", "name without letters"), ("BAD � CO", "name with undecodable characters (wrong encoding?)")])
 def test_an_unusable_name_makes_the_record_anomalous(name, kind):
     s, out, traces = screen({**GOOD, "legalName": name})
     assert out == [None] and kind in kinds(s, ANOMALOUS) and s.anomalous == 1
@@ -124,7 +123,9 @@ def test_every_kind_can_be_produced_and_has_a_reason_and_examples_follow_the_val
         {**GOOD, "directoryId": "LE11", "registrationNumber": "11", "incorporationDate": "1400-01-01", "dissolutionDate": "1400-01-01"},
         {**GOOD, "directoryId": "LE12", "registrationNumber": "12", "incorporationDate": "2010-01-01", "dissolutionDate": "2000-01-01"})
     produced = {t["kind"] for t in traces}
-    assert produced == set(KINDS) and set(REASONS) == set(KINDS)
+    # A name holding a web address is published as registered since 2026-12-27 (passed, never traced); the kind stays
+    # known for the traces made before.
+    assert produced == set(KINDS) - {"name holding a web address"} and set(REASONS) == set(KINDS)
     for t in traces:
         assert ("value" in t) <= (t["kind"] in EXAMPLE_KINDS) and len(t.get("value", "")) <= 60
         assert t["kind"] != CONTACT or "value" not in t
@@ -321,3 +322,29 @@ def test_counts_feed_the_screen():
     s = Screen(TODAY, counts=counts)
     s.record(s.fields({**GOOD, "legalName": ""}))
     assert counts == Counter({f"{ANOMALOUS}: name shorter than 2 characters": 1})
+
+
+# ---- the replay's fixes (2026-12-27): own numbers, lost apostrophes, web-address names ----
+
+def test_a_name_holding_a_web_address_is_published_as_registered():
+    s, out, _ = screen({**GOOD, "legalName": "WWW.CRICKET.COM.AU PTY LTD"})
+    assert out[0]["legalName"] == "WWW.CRICKET.COM.AU PTY LTD" and s.anomalous == 0
+    assert s.summary()["passed"] == {"name holding a web address": 1}
+
+
+def test_a_numbered_company_keeps_its_name_but_other_numbers_are_still_withheld():
+    numbered = {**GOOD, "legalName": "084 013 310 PTY LTD", "registrationNumber": "084013310"}
+    other = {**GOOD, "directoryId": "LE2", "legalName": "084 013 310 PTY LTD", "registrationNumber": "999999999"}
+    s, out, traces = screen(numbered, other)
+    assert out[0]["legalName"] == "084 013 310 PTY LTD"
+    assert out[1] is None and kinds(s, ANOMALOUS) == {REQUIRED: 1} and kinds(s, WITHHELD) == {CONTACT: 1}
+    assert "084 013" not in json.dumps(traces)
+
+
+def test_a_lost_apostrophe_is_restored_and_other_replacement_characters_stay_anomalous():
+    s, out, traces = screen({**GOOD, "legalName": "Tina\ufffds Restaurant Bar and Grill LLC", "otherNames": ["O\ufffdBRIEN LLC"]},
+                            {**GOOD, "directoryId": "LE2", "registrationNumber": "2", "legalName": "BAD \ufffd CO"})
+    assert out[0]["legalName"] == "Tina's Restaurant Bar and Grill LLC" and out[0]["otherNames"] == ["O'BRIEN LLC"]
+    assert out[1] is None
+    assert kinds(s, REPAIRED) == {"name with undecodable characters (wrong encoding?)": 2}
+    assert kinds(s, ANOMALOUS) == {"name with undecodable characters (wrong encoding?)": 1}
