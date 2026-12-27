@@ -505,3 +505,110 @@ def test_the_first_full_snapshot_of_each_month_is_kept_for_good(tmp_path):
                 assert report["ok"] and rows == env.truths[date]
     assert "2026-11-18" in kept["on"] and "2026-11-18" not in kept["off"]
     assert "2026-12-02" in kept["on"]
+
+
+# ---- the nightly verify: the light check, and a full rebuild once a chain has ended ----
+
+def _days(env, n=7, world=None):
+    world = world or World(n=300)
+    out = []
+    for _ in range(n):
+        out.append(env.publish(world))
+        world.mutate()
+    return out
+
+
+def test_the_light_check_passes_every_day_and_reads_no_parts(env):
+    from lc_publish.rebuild import check_chain
+
+    days = _days(env)
+    assert {m["kind"] for m in days} == {"full", "changes"}
+    for m in days:
+        store = _store(env)
+        fetched = []
+        real = store.fetch
+        store.fetch = lambda obj, fallback=None: fetched.append(obj) or real(obj, fallback)
+        report = check_chain(store, m["date"], log=lambda r: None)
+        assert report["ok"] and report["mode"] == "light" and report["anchor"] == m["anchor"]
+        assert report["days"] == rebuild(_store(env), m["date"], log=lambda r: None)["days"]
+        assert not [o for o in fetched if o.startswith("parts/")], "the light check read a full snapshot's part"
+
+
+def _tamper(env, m, **edits):
+    for k, v in edits.items():
+        if k == "added":
+            m["changes"]["added"] += v
+        elif k == "root":
+            m["parts"][0]["root"] = "sha256:" + "1" * 64
+        else:
+            m[k] = v
+    env.snapshots.objects[f"{m['date']}/manifest.json"]["data"] = json.dumps(m).encode()
+
+
+@pytest.mark.parametrize("edit,why", [
+    (lambda env, m: env.snapshots.objects[f"{m['date']}/changes.000.parquet"].__setitem__(
+        "data", env.snapshots.objects[f"{m['date']}/changes.000.parquet"]["data"] + b"\0"), "SHA-256"),
+    (lambda env, m: _tamper(env, m, added=1), "don't add up|don't make"),
+    (lambda env, m: _tamper(env, m, root=True), "snapshot root"),
+    (lambda env, m: _tamper(env, m, records=m["records"] + 1), "parts hold"),
+    (lambda env, m: _tamper(env, m, snapshotRoot="sha256:" + "2" * 64), "snapshot root|root"),
+    (lambda env, m: _rewrite_changes(env, m, lambda rows: list(reversed(rows))), "out of order"),
+    (lambda env, m: _rewrite_changes(env, m, lambda rows: [{**rows[0], "op": "upsert"}] + rows[1:]), "unknown change"),
+    (lambda env, m: _rewrite_changes(env, m, lambda rows: rows[1:]), "don't add up"),
+])
+def test_the_light_check_refuses_what_doesnt_add_up(env, edit, why):
+    from lc_publish.rebuild import check_chain
+
+    m = _two_days(env)
+    edit(env, m)
+    with pytest.raises((VerifyError, FormatError), match=why):
+        check_chain(_store(env), m["date"], log=lambda r: None)
+
+
+def test_the_light_check_can_require_signatures(env):
+    from lc_publish.rebuild import check_chain
+
+    m = _two_days(env)
+    with pytest.raises(VerifyError, match="no signature"):
+        check_chain(_store(env), m["date"], require_signature=True, log=lambda r: None)
+
+
+def test_a_full_rebuild_runs_once_a_chain_has_ended(env):
+    from lc_publish.rebuild import plan
+
+    days = _days(env)
+    read = _store(env).read_manifest
+    fulls = [m for m in days if m["kind"] == "full"]
+    assert len(fulls) >= 2
+    first, second = fulls[0], fulls[1]
+    assert plan(read, first["date"]) == {"light": first["date"], "full": first["date"],
+                                        "why": f"{first['date']} is a full snapshot with no day before it"}
+    after = [m for m in days if m["date"] > second["date"] and m["kind"] == "changes"][0]
+    assert plan(read, after["date"])["full"] is None
+    # The release ran late and released the full snapshot together with the day after it: the chain still gets its rebuild.
+    got = plan(read, after["date"], [second["date"], after["date"]])
+    assert got["full"] == second["base"]["date"] and got["light"] == after["date"]
+    assert plan(read, second["date"])["full"] == second["base"]["date"]
+
+
+def test_the_rebuild_command_in_auto_mode(env, capsys):
+    from lc_publish.rebuild import main
+
+    days = _days(env)
+    mirror = env.tmp / "mirror"
+    for name, obj in env.snapshots.objects.items():
+        (mirror / name).parent.mkdir(parents=True, exist_ok=True)
+        (mirror / name).write_bytes(obj["data"])
+    second = [m for m in days if m["kind"] == "full"][1]
+    assert main(["--date", second["date"], "--dir", str(mirror), "--plan"]) == 0
+    assert json.loads(capsys.readouterr().out)["full"] == second["base"]["date"]
+    assert main(["--date", second["date"], "--dir", str(mirror), "--mode", "auto"]) == 0
+    reports = json.loads(capsys.readouterr().out)
+    assert [(r["mode"], r["date"], r["ok"]) for r in reports] == [("full", second["base"]["date"], True),
+                                                                   ("light", second["date"], True)]
+    last = days[-1]
+    assert main(["--date", last["date"], "--dir", str(mirror), "--mode", "light"]) == 0
+    assert [r["mode"] for r in json.loads(capsys.readouterr().out)] == ["light"]
+    (mirror / last["date"] / "changes.000.parquet").write_bytes(b"damaged")
+    assert main(["--date", last["date"], "--dir", str(mirror), "--mode", "auto"]) == 1
+    assert "FAILED" in capsys.readouterr().err
