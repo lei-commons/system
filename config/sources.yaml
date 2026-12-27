@@ -1502,6 +1502,29 @@ sources:
         traders (PFA, II, IF) dropped; the legal-representatives file kept as names and roles only. Publisher pages
         were not readable by the scan; the licence must be confirmed.
       verified: false
+    licence_record:  # licence pass-through §3.1: CC BY 4.0 as the brief of 2026-12-27 states; to confirm on the dataset page
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: National Trade Register Office (Oficiul Național al Registrului Comerțului), open data on data.gov.ro, licensed under CC BY 4.0; modified by lei-commons (natural persons' businesses left out, fields mapped)."
+      notice_text: null
+      terms_url: "https://data.gov.ro"
+      click_through: false
+      verified_by: "lei-commons (from the registry; the licence is still to be confirmed)"
+      verified_on: "2026-12-27"
+    # Built 2026-12-27 on trial: lc_ingest.bulk_batch13 ROMANIA, the newest "Firme înregistrate ... până la data de"
+    # snapshot found through data.gov.ro's catalogue; OD_FIRME, OD_STARE_FIRMA and N_STARE_FIRMA joined as fetched,
+    # natural persons (PFA, II, IF; F numbers) dropped before anything is written; the representatives file never fetched.
+    pipeline: {stage: trial, job: ingest-ro, image: ingest-bulk, store: ro-onrc, records_as: ro-onrc,
+               label: Trade Register (Romania), refresh: quarterly,
+               dataset: "ONRC: Firme înregistrate la Registrul Comerțului (data.gov.ro)",
+               attribution: "Source: National Trade Register Office (Oficiul Național al Registrului Comerțului), open data on data.gov.ro, licensed under CC BY 4.0; modified by lei-commons (natural persons' businesses left out, fields mapped)."}
 
   - id: se-bolagsverket
     name: "Sweden Bolagsverket high-value dataset bulk file"
@@ -2027,6 +2050,31 @@ sources:
         Office. About 462k legal entities and organisations; about 1M person records (sole traders) dropped. The
         dump host is a cloud bucket whose provenance should be confirmed.
       verified: false
+    licence_record:  # licence pass-through §3.1, from this entry's licence and attribution
+      id: "CC-BY-4.0"
+      name: "Creative Commons Attribution 4.0 International"
+      url: "https://creativecommons.org/licenses/by/4.0/"
+      version: "4.0"
+      stated: true
+      label: null
+      basis: null
+      class: "open-attribution"
+      permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: false}
+      attribution_text: "Source: Statistical Office of the Slovak Republic, Register of Legal Entities, Entrepreneurs and Public Authorities (RPO), licensed under CC BY 4.0; modified by lei-commons (natural persons left out, fields mapped)."
+      notice_text: null
+      terms_url: "https://slovak.statistics.sk"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-27"
+    # Built 2026-12-27 on trial: lc_ingest.bulk_batch13 SLOVAKIA, the newest monthly batch-init snapshot (all parts)
+    # found by listing the RPO's object storage; streamed, each entity cut down to the kept fields and natural persons
+    # dropped before anything is written; statutory bodies and stakeholders never written. api.bucket: the bucket's
+    # name, an assumption the first trial checks.
+    pipeline: {stage: trial, job: ingest-sk, image: ingest-bulk, store: sk-rpo, records_as: sk-rpo,
+               label: Register of Legal Entities (Slovakia), refresh: monthly,
+               dataset: "RPO monthly full snapshot (batch-init)",
+               attribution: "Source: Statistical Office of the Slovak Republic, Register of Legal Entities, Entrepreneurs and Public Authorities (RPO), licensed under CC BY 4.0; modified by lei-commons (natural persons left out, fields mapped).",
+               api: {bucket: susr-rpo}}
 
   - id: us-sec-edgar
     name: "SEC EDGAR company list and submissions"
@@ -2845,6 +2893,29 @@ sources:
         type, status, creation date, addresses), weekly; the 2026-11-21 scan had found only the paid feed.
         Officer names are in the files and would never be read. Roughly 1M+ entities including inactive (estimate).
       verified: false
+    licence_record:  # licence pass-through §3.1, from this entry's licence and terms_url (no licence stated)
+      id: "Provider-Terms"
+      name: null
+      url: null
+      version: null
+      stated: false
+      label: "Licence terms as per the data source provider"
+      basis: "Virginia public records, offered by the State Corporation Commission's Clerk's Information System as a free download (Business Entity Data File); no licence is stated for the data file."
+      class: "provider-terms"
+      permissions: {commercial: false, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
+      attribution_text: "Source: Virginia State Corporation Commission, Clerk's Information System (Business Entity Data File)."
+      notice_text: null
+      terms_url: "https://www.scc.virginia.gov"
+      click_through: false
+      verified_by: "lei-commons (from the registry)"
+      verified_on: "2026-12-27"
+    # Built 2026-12-27 on trial: lc_ingest.bulk_batch13 VIRGINIA, the weekly Business Entity Data File found on the CIS
+    # download page; only the corporation, LLC, LP and business trust files are opened (never officers, agents or
+    # general partnerships).
+    pipeline: {stage: trial, job: ingest-va, image: ingest-bulk, store: us-va-scc, records_as: us-va-scc,
+               label: Virginia State Corporation Commission, refresh: weekly,
+               dataset: "Virginia SCC Clerk's Information System: Business Entity Data File",
+               attribution: "Source: Virginia State Corporation Commission, Clerk's Information System (Business Entity Data File)."}
 
   - id: us-ak-corps
     name: "Alaska Division of Corporations corporations directory"

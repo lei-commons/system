@@ -403,3 +403,16 @@ sources:
     dissolved: ["closed: split", "closed: no_longer_exists"]
     inactive: ["closed: left_gov", "closed: devolved"]   # still exists, outside central government
     unknown: [closed]          # closed, no reason given
+
+  ro-onrc:                     # N_STARE_FIRMA's names, joined with "; " when a firm has several (lc_ingest.bulk_batch13);
+                               # only the words whose meaning is certain: the first trial counts the rest as unmapped
+    active: [funcțiune, functiune]                 # in operation
+    struck-off: [radiată, radiata]                 # removed from the register
+
+  sk-rpo:                      # lc_ingest.bulk_batch13 builds one of these from the entity's termination date
+    active: [Registrovaný]     # no termination date
+    dissolved: [Zaniknutý]     # terminated (zánik): the entity ceased to exist
+
+  us-va-scc:                   # the SCC's entity status as the file writes it; only the certain words until the trial
+    active: [ACTIVE]
+    merged: [MERGED]

@@ -263,17 +263,20 @@ main:
         - ingest-us-ia
         - ingest-qc
         - ingest-us-fl
+        - ingest-ro
         - ingest-se
         - ingest-il-ica
         - ingest-pl-krs
         - ingest-co-rues
         - ingest-ch-bl
+        - ingest-sk
         - ingest-lt
         - ingest-md
         - ingest-au-acnc
         - ingest-gb-fts
         - ingest-gb-govuk
         - ingest-de-or
+        - ingest-va
         - ingest-ca-odbus
         steps:
         - trial_run:

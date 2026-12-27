@@ -97,6 +97,12 @@ registry_hosts:
   - www.gov.uk
   - index.commoncrawl.org
   - data.commoncrawl.org
+  # Owner chose these three sources on 2026-12-27 (Virginia SCC, Slovakia RPO, Romania ONRC), with this pull request
+  # approved on /admin: Romania's trade register snapshots on data.gov.ro (ro-onrc, CKAN catalogue and files),
+  # Slovakia's RPO bulk export on its object storage (sk-rpo) and Virginia's Clerk's Information System (us-va-scc).
+  - data.gov.ro
+  - frkqbrydxwdp.compat.objectstorage.eu-frankfurt-1.oraclecloud.com
+  - cis.scc.virginia.gov
 
 owner_key_hosts:
   # Enabled only when the owner has entered and approved a credential for the source.
