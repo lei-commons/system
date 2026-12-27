@@ -32,7 +32,6 @@ function setupNav() {
     const admin = a.dataset.area === "admin";
     if (admin !== ADMIN) a.setAttribute("href", (admin ? "/admin/" : "/") + a.getAttribute("href"));
   }
-  document.getElementById("admin-badge").hidden = !ADMIN;
   if (ADMIN) document.title = "lei-commons admin";
   // The admin tabs stay hidden (app.css) unless this viewer is an admin: in the admin area that's known (the
   // server let the page in); elsewhere the site says. Hiding is a courtesy: the server checks every request.

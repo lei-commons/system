@@ -319,7 +319,6 @@ dl.mini.wide { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .dedi td.mono { white-space: nowrap; }
 
 /* The admin area (/admin/): its badge, and the second-factor page's key. */
-.admin-badge { background: color-mix(in srgb, var(--warning) 22%, transparent); color: var(--ink); }
 .key-block .qr { display: block; background: #fff; padding: 8px; border-radius: 8px; margin: 8px 0; }
 .key-block .key { word-break: break-all; font-size: 15px; }
 .budget-input { width: 10em; }
