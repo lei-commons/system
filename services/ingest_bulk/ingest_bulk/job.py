@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from datetime import date
 
 from lc_core.allowlist import AllowList
@@ -275,6 +276,7 @@ def main() -> int:
     # A trial keeps only its reports, apart from every store; production writes the source's store.
     store = GcsStore(bucket, f"{TRIALS}/{profile.source}" if on_trial else profile.store)
     hold, component = None, "trial" if on_trial else "source"
+    trial = {}  # a trial's run for the decision log: when it started, how it ended (owner, 2026-12-28)
     try:
         if on_trial and not trial_gate(profile.source, store, log=record):
             return 0  # marked invalid: not processed until the owner re-approves it (lc_core.validity)
@@ -291,20 +293,29 @@ def main() -> int:
             deleted = trials.remove(client.bucket(bucket), profile.source)
             if deleted:
                 record({"event": "trial-cleaned", "source": profile.source, "objects": deleted, "why": "promoted"})
+        if on_trial:
+            trial.update(started=time.monotonic(), outcome="failed")
+            record.now({"event": "trial-started", "source": profile.source}, client.bucket(log_bucket_name(bucket)),
+                       "trial-started")
         ended = {}  # the event a run that didn't measure ended with (its rule and reason), for the invalid mark
 
         def logged(event):
             if event.get("event") in FAILED_OUTCOMES:
                 ended.update(event)
+            if event.get("event") == "measured":
+                trial["records"] = event.get("records")
             record(event)
 
         with lease(client.bucket(bucket), profile.job):
             outcome = run(profile, gateway, store, allowlist=allowlist, log=logged)
+        trial.update(outcome=outcome, why=ended.get("reason"))
         note_login(profile.source, store, outcome, ended, log=record)
         outcome, waiting_event = settle(profile.source, outcome, ended)
         if waiting_event:
             record(waiting_event)
+            trial.update(outcome=outcome)
         if outcome == "denied" and still_down(profile.source, hold, {"error": "Denied", **ended}, component, log=record):
+            trial.update(outcome="still down")
             return 0
         health.note(store, outcome=outcome, log=record)  # a browser fallback reads it (ingest_browser)
         if profile.tidy:  # an owner-supplied source: its processed bundles go (lc_ingest.owner_supplied)
@@ -319,9 +330,12 @@ def main() -> int:
     except Busy as exc:
         record({"event": "busy", "reason": str(exc)})
         outcome = "busy"
+        trial.update(outcome=outcome)
     except Exception as exc:
         failed = failure(exc)
+        trial.update(outcome="failed", why=": ".join(filter(None, (failed["error"], failed["message"]))))
         if not isinstance(exc, SystemHalted) and still_down(profile.source, hold, failed, component, log=record):
+            trial.update(outcome="still down")
             return 0
         record(failed)
         health.note(store, failure=failed, log=record)
@@ -329,6 +343,10 @@ def main() -> int:
             trial_note(profile.source, store, failed=True, failure=failed, log=record)
         raise
     finally:
+        if "started" in trial:
+            took = round(time.monotonic() - trial.pop("started"))
+            record({"event": "trial-finished", "source": profile.source, "seconds": took,
+                    **{k: v for k, v in trial.items() if v is not None}})
         record.write(client.bucket(log_bucket_name(bucket)))
     return 0 if outcome in ("done", "already-done", "halted", "busy", "waiting") else 1
 

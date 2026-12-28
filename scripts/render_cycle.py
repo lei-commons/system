@@ -11,7 +11,7 @@ run (these two still stop the cycle if they fail); finally, if any source never 
 ends as failed, naming them, so the day's final check-in reports them and the day isn't counted as clean.
 
 Sources on trial (config/sources.yaml pipeline stage, owner 2026-11-22; docs/source-trials.md) run last,
-after the snapshot, the load and the DeDi check, once each, and only measure (a publication already measured
+after the snapshot, the load and the DeDi check, once each, ``trials.parallel`` at a time, and only measure (a publication already measured
 with the deployed code is a seconds-long check): a failing trial is logged (trial-failed) and never fails the
 cycle or delays the production data. With no source on trial there is no trials step.
 """
@@ -85,6 +85,8 @@ def _try_source(round_expr: str, prefix: str, timeout: int) -> list:
 # One real, quick and harmless job; one missing job whose "browser fallback" is that real job (so it
 # recovers); one missing job with no fallback (so it stays failed).
 SELFTEST_JOBS = ["egress-check", "ingest-selftest-missing", "ingest-selftest-gone"]
+# The trials step, proven the same way: a real job and a missing one side by side; the failure must stay in its branch.
+SELFTEST_TRIALS = ["egress-check", "ingest-selftest-gone"]
 
 
 def render(registry: dict, config: dict, selftest: bool = False, fallbacks: dict = None, dedi: bool = False,
@@ -94,7 +96,7 @@ def render(registry: dict, config: dict, selftest: bool = False, fallbacks: dict
     s_all = s = settings(config)
     default_timeout = timeout_seconds(s_all, "default")
     jobs = ingest_jobs(registry)
-    trials = [] if selftest else ingest_jobs(registry, "trial")
+    trials = SELFTEST_TRIALS if selftest else ingest_jobs(registry, "trial")
     fallbacks = dict(fallbacks or {})  # {regular job: fallback job}, only those the owner approved
     if selftest:
         s, jobs = {"retry_wait_minutes": 1, "retries": 1}, SELFTEST_JOBS
@@ -174,12 +176,14 @@ def render(registry: dict, config: dict, selftest: bool = False, fallbacks: dict
         # A recovery run is for the production data only: the trials and the pilot ran with the day's cycle.
         steps.append({"skip_on_recovery": {"switch": [{"condition": "${recovery}", "next": "wrap_up"}]}})
     if trials:
-        # Sources on trial: once each, after everything production needs. A failure is logged, never fatal.
-        steps.append({"trials": {"for": {"value": "job", "in": trials, "steps": [{"trial_run": {
+        # Sources on trial: once each, a few at a time (trials.parallel), after everything production needs. A failure
+        # is logged inside its own branch, never fatal and never stopping the others.
+        steps.append({"trials": {"parallel": {"concurrency_limit": s_all["trials_parallel"], "for": {
+            "value": "job", "in": trials, "steps": [{"trial_run": {
             "try": _run("job", default_timeout),
             "except": {"as": "e", "steps": [{"trial_log_failure": {"call": "sys.log", "args": {
                 "severity": "WARNING", "json": {"event": "trial-failed", "job": "${job}", "error": "${e}"}}}}]},
-        }}]}}})
+        }}]}}}})
     if web_claims and not selftest:
         # The web-asserted facts pilot (config/web_claims.yaml; owner approval 2026-11-23): measure-only, started
         # last of all and not waited for (skip_polling), so the cycle ends as before while the pilot works for a few

@@ -130,14 +130,19 @@ def _pipelines(registry) -> dict:
     return {s["id"]: s["pipeline"] for s in sources if isinstance(s, dict) and isinstance(s.get("pipeline"), dict)}
 
 
+def _trial_jobs(step) -> list:
+    """The jobs of a ``trials`` step: side by side (``parallel``, since 2026-12-28) or one after another."""
+    trials = step.get("trials") or {}
+    return ((trials.get("parallel") or trials).get("for") or {}).get("in") or []
+
+
 def _without(value, jobs: set):
     """The cycle with the given job names taken out of every list, and a trials step left empty dropped."""
     if isinstance(value, dict):
         return {k: _without(v, jobs) for k, v in value.items()}
     if isinstance(value, list):
         out = [_without(v, jobs) for v in value if not (isinstance(v, str) and v in jobs)]
-        return [v for v in out if not (isinstance(v, dict) and list(v) == ["trials"]
-                                       and not ((v["trials"] or {}).get("for") or {}).get("in"))]
+        return [v for v in out if not (isinstance(v, dict) and list(v) == ["trials"] and not _trial_jobs(v))]
     return value
 
 
@@ -172,7 +177,7 @@ def promotion_only(changed, base: dict, head: dict) -> list | None:
         except (KeyError, yaml.YAMLError):
             return None
         trials = [v for v in _steps(new_cycle) if isinstance(v, dict) and "trials" in v]
-        if any(job in (((t["trials"] or {}).get("for") or {}).get("in") or []) for t in trials for job in jobs):
+        if any(job in _trial_jobs(t) for t in trials for job in jobs):
             return None  # a promoted job still on trial in the new cycle
         if not new_cycle or _without(old_cycle, jobs) != _without(new_cycle, jobs):
             return None

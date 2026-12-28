@@ -75,7 +75,7 @@ registry_hosts:
   # request a second), OffeneRegister.de's frozen 2017-2019 file (de-offeneregister: fetched once; host taken from
   # the file's published name, an assumption until the first trial run) and the Find a Tender service's OCDS API
   # (gb-find-a-tender: release packages in pages of 100). Northern Ireland's charities are owner-supplied: no host.
-  - api-krs.ms.gov.pl
+  # (Poland's host was taken off on 2026-12-28, when the owner stopped its trial.)
   - daten.offeneregister.de
   - www.find-tender.service.gov.uk
   # Owner approved 2026-11-09 for the ACRA datasets: data.gov.sg starts a download at
@@ -197,8 +197,6 @@ upstream_timeouts:
   data.pa.gov: 180
   # Czechia's RES file (cz-csu-res): the server stalls mid-file; three transfers broke off on 2026-12-06/07.
   opendata.csu.gov.cz: 180
-  # Poland's KRS API (pl-krs): its trial's first request timed out at the default 30 s on 2026-12-24.
-  api-krs.ms.gov.pl: 120
   # Colombia's open-data portal (co-rues): its one large Socrata CSV export timed out at the default 30 s before
   # it started answering (2026-12-25), as Pennsylvania's did.
   www.datos.gov.co: 180

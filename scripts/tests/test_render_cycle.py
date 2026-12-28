@@ -129,7 +129,7 @@ def test_the_committed_cycle_matches_the_registry_and_config():
     init = {k: v for a in steps(doc)["init"]["assign"] for k, v in a.items()}
     assert init["sources"] == [p["job"] for p in built if p["stage"] == "production"]
     trials = [p["job"] for p in built if p["stage"] == "trial"]
-    assert (steps(doc)["trials"]["for"]["in"] if trials else []) == trials
+    assert (steps(doc)["trials"]["parallel"]["for"]["in"] if trials else []) == trials
 
 
 def test_trials_run_last_once_each_and_never_fail_the_cycle():
@@ -139,13 +139,25 @@ def test_trials_run_last_once_each_and_never_fail_the_cycle():
     init = {k: v for a in steps(doc)["init"]["assign"] for k, v in a.items()}
     assert "ingest-tt" not in init["sources"]  # never in the production rounds, retries or the failed list
     assert names.index("trials") > names.index("load_db") and names[-2:] == ["report", "done"]
-    trial = steps(doc)["trials"]["for"]
+    assert steps(doc)["trials"]["parallel"]["concurrency_limit"] == 1  # unless config/cycle.yaml says more
+    trial = steps(doc)["trials"]["parallel"]["for"]
     assert trial["in"] == ["ingest-tt"]
     caught = trial["steps"][0]["trial_run"]["except"]["steps"][0]["trial_log_failure"]["args"]["json"]
     assert caught["event"] == "trial-failed" and "failed" not in repr(trial["steps"][0]["trial_run"]["except"]).replace("trial-failed", "")
-    assert "trials" not in [next(iter(s)) for s in rc.render(registry, CONFIG, selftest=True)["main"]["steps"]]
+    # The self-test runs the same step over a real job and a missing one, never a real trial.
+    assert steps(rc.render(registry, CONFIG, selftest=True))["trials"]["parallel"]["for"]["in"] == rc.SELFTEST_TRIALS
     # With no source on trial, there is no trials step at all.
     assert "trials" not in [next(iter(s)) for s in rc.render(REGISTRY, CONFIG)["main"]["steps"]]
+
+
+def test_trials_run_a_few_at_a_time():
+    registry = {"sources": [{"id": "t", "pipeline": {"job": "ingest-tt", "stage": "trial"}}]}
+    step = steps(rc.render(registry, {**CONFIG, "trials": {"parallel": 3}}))["trials"]["parallel"]
+    assert step["concurrency_limit"] == 3 and step["for"]["value"] == "job"
+    assert "assign" not in repr(step)  # nothing shared between the branches
+    for bad in (0, 11, "3"):
+        with pytest.raises(rc.ConfigError, match="trials.parallel"):
+            rc.render(registry, {**CONFIG, "trials": {"parallel": bad}})
 
 
 def test_terraform_deploys_the_rendered_file_and_takes_the_schedule_from_the_config():

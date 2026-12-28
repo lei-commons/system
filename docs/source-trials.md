@@ -32,6 +32,11 @@ Owner decisions 2026-11-22:
   the daily cycle's last step (`trials`), after the snapshot, the load and the DeDi check. There it measures a
   publication only if it hasn't measured that publication with this commit yet. An unchanged day is a
   seconds-long check. A failing trial is logged as `trial-failed` and never fails the cycle.
+- **A few run at a time** (owner, 2026-12-28): `trials.parallel` in `config/cycle.yaml`, three today, so one slow
+  trial doesn't hold up the others. Each reads its own publisher's host, and the gateway still paces every host.
+- **Every run's start and end are in the decision log** (owner, 2026-12-28): "started the trial of", written as it
+  starts, and "finished the trial of", with the records measured and the time taken, or why it ended without
+  measuring. A start without an end means the run is still going, or was stopped by its time limit.
 - **It uses nothing when unused, and leaves nothing once done** (`lc_ingest.trials`).
   - With no source on trial, the cycle has no `trials` step, and a Cloud Run job that isn't running costs
     nothing.

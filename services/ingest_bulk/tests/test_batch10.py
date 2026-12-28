@@ -8,10 +8,11 @@ import tarfile
 from datetime import date, datetime
 
 import pytest
+import yaml
 from lc_core.directory_id import mint
 from lc_core.fetch import Denied, FetchError
-from lc_core.licence import records
-from lc_core.status import default
+from lc_core.licence import _sources, records, validate
+from lc_core.status import CONFIG, StatusMap, categories, default
 from lc_ingest.bulk_batch10 import (FIND_A_TENDER, GERMANY, KRS_BULLETIN, KRS_EXTRACT, NI_CHARITIES, POLAND,
                                     fts_fetch, fts_plan, krs_fetch, krs_plan)
 from lc_ingest.gleif import Skip
@@ -20,7 +21,10 @@ from ingest_bulk.job import find_for
 
 
 def category(source, word):
-    found, mapped = default().category(source, word)
+    # default() keeps only built sources' words, so a stopped one's (Poland's) are read from the file.
+    words = yaml.safe_load((CONFIG / "status.yaml").read_text(encoding="utf-8"))["sources"]
+    found, mapped = (StatusMap({source: words[source]}, categories()) if source == "pl-krs"
+                     else default()).category(source, word)
     assert mapped, f"{source}: {word!r} is not in config/status.yaml"
     return found
 
@@ -35,12 +39,18 @@ def mapped(profile, rows):
     return kept, why
 
 
+def test_polands_trial_is_stopped():
+    # The owner stopped it on 2026-12-28; its reader, licence record and status words stay, still tested here.
+    source = next(s for s in _sources() if s["id"] == "pl-krs")
+    assert source["status"] == "disabled" and "pipeline" not in source
+    licence = validate(source["licence_record"], "pl-krs")
+    assert licence["class"] == "provider-terms" and licence["permissions"]["commercial"] and "GDPR" in licence["basis"]
+
+
 def test_profiles_are_registered_with_licence_records():
     for profile in (POLAND, GERMANY, NI_CHARITIES, FIND_A_TENDER):
         assert PROFILES[profile.source] is profile
     licences = records()
-    assert licences["pl-krs"]["class"] == "provider-terms" and licences["pl-krs"]["permissions"]["commercial"]
-    assert "GDPR" in licences["pl-krs"]["basis"]
     assert licences["de-offeneregister"]["class"] == "open-attribution"
     assert "2017-2019" in licences["de-offeneregister"]["attribution_text"]
     assert licences["gb-ccni"]["id"] == licences["gb-find-a-tender"]["id"] == "OGL-UK-3.0"
@@ -99,12 +109,12 @@ def test_poland_status_and_dates():
 def test_poland_plan_moves_the_cursor_and_reads_the_bulletins_since_the_last_run():
     manifest = {}
     key, url = krs_plan(None, manifest, date(2026, 12, 22))
-    assert key == "krs 1-900 bulletins 2026-12-21..2026-12-21" and url == "krs:1:901:2026-12-21"
-    assert manifest == {"krsNext": 901, "krsBulletin": "2026-12-21"}
+    assert key == "krs 1-1500 bulletins 2026-12-21..2026-12-21" and url == "krs:1:1501:2026-12-21"
+    assert manifest == {"krsNext": 1501, "krsBulletin": "2026-12-21"}
     key, url = krs_plan(None, manifest, date(2026, 12, 25))  # three days later: the days in between, at most three
-    assert key == "krs 901-1800 bulletins 2026-12-22..2026-12-24"
+    assert key == "krs 1501-3000 bulletins 2026-12-22..2026-12-24"
     manifest["krsNext"] = 1_300_001  # past the top: a new pass
-    assert krs_plan(None, manifest, date(2026, 12, 25))[0].startswith("krs 1-900")
+    assert krs_plan(None, manifest, date(2026, 12, 25))[0].startswith("krs 1-1500")
 
 
 class KrsGateway:
@@ -201,8 +211,8 @@ class _AllSlow(KrsGateway):
 def test_poland_find_uses_the_plan_and_names_the_code_on_trial():
     manifest = {"processed": []}
     key, url, filename = find_for(POLAND, date(2026, 12, 22), code="abc123")(None, manifest)
-    assert key == "krs 1-900 bulletins 2026-12-21..2026-12-21 @abc123" and url.startswith("krs:1:901:")
-    assert manifest["krsNext"] == 901 and filename.endswith(".jsonl")
+    assert key == "krs 1-1500 bulletins 2026-12-21..2026-12-21 @abc123" and url.startswith("krs:1:1501:")
+    assert manifest["krsNext"] == 1501 and filename.endswith(".jsonl")
 
 
 # ---- Germany ----
