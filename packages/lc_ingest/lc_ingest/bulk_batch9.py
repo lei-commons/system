@@ -47,8 +47,10 @@ from lc_core.directory_id import mint
 
 from .bulk import Profile, _clean, plain_csv
 from .bulk_batch3 import _address, xlsx_rows
+from .countries import _norm, french_country, jurisdiction_of
 from .gleif import Skip
 from .owner_supplied import fetch_for, locate_for, snapshot_read, tidy
+from .registers import US_CODES, US_STATES
 
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -325,20 +327,47 @@ def qc_read(binary_file):
                "lines": [_clean(r[f"line{i}"]) for i in range(1, 5)]}
 
 
+QC_US_STATES = {_norm(name): code for name, code in US_STATES.items()} | {_norm(name): code for name, code in {
+    "Californie": "CA", "Caroline du Nord": "NC", "Caroline du Sud": "SC", "Dakota du Nord": "ND",
+    "Dakota du Sud": "SD", "Floride": "FL", "Géorgie": "GA", "Hawaï": "HI", "Louisiane": "LA",
+    "Nouveau-Mexique": "NM", "Pennsylvanie": "PA", "Virginie": "VA", "Virginie-Occidentale": "WV",
+    "District de Columbia": "DC", "Porto Rico": "PR"}.items()}
+QC_US_LINE = re.compile(r"\b([A-Z]{2})\s+\d{5}(?:-\d{4})?$")  # the last address line of a US address: 'NY 10001'
+QC_POSTCODE_END = re.compile(r"\b[A-Z]\d[A-Z] ?\d[A-Z]\d$")
+
+
 def qc_jurisdiction(regime: str) -> str | None:
-    """The jurisdiction of a legal regime's place (QUÉBEC, CANADA, ONTARIO...); the full words also work."""
-    return QC_PROVINCES.get(_clean(regime).split(":", 1)[0].strip().upper())
+    """The jurisdiction of a legal regime's place (QUÉBEC, CANADA, ONTARIO...); the full words also work. A place
+    outside Canada (a US state, in French or English, or a country) is read too (2026-12-27: those records had no
+    jurisdiction at all and were anomalous). Anything else stays unknown."""
+    place = _clean(regime).split(":", 1)[0].strip()
+    if not place:
+        return None
+    if place.upper() in QC_PROVINCES:
+        return QC_PROVINCES[place.upper()]
+    state = QC_US_STATES.get(_norm(place))
+    if state:
+        return f"US-{state}"
+    return french_country(place) or jurisdiction_of(place)
 
 
 def qc_address(lines: list) -> dict | None:
     lines = [x for x in lines if x]
     if not lines:
         return None
-    postcode = ""
+    postcode, country = "", ""
     if QC_POSTCODE.fullmatch(lines[-1].upper()):
         postcode = lines.pop().upper().replace(" ", "")
         postcode = f"{postcode[:3]} {postcode[3:]}"
-    return _address(addressLines=lines, postalCode=postcode, country="CA" if postcode else "")
+        country = "CA"
+    elif len(lines) > 1 and (named := french_country(lines[-1])):  # the last line names the country
+        lines.pop()
+        country = named
+    elif QC_POSTCODE_END.search(lines[-1].upper()):  # 'MONTRÉAL (QUÉBEC) H2X 1Y4' on one line
+        country = "CA"
+    elif (m := QC_US_LINE.search(lines[-1].upper())) and m.group(1) in US_CODES:
+        country = "US"
+    return _address(addressLines=lines, postalCode=postcode, country=country)
 
 
 def qc_record(row: dict) -> dict:

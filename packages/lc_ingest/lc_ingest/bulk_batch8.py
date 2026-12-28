@@ -28,8 +28,10 @@ from lc_core.directory_id import mint
 
 from .bulk import Profile, _clean
 from .bulk_batch3 import _address
+from .countries import country_code
 from .gleif import Skip
 from .owner_supplied import fetch_for, locate_for, snapshot_read, tidy
+from .repair import usable_name
 
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -156,7 +158,27 @@ IL_COMPANY_FORMS = {"ישראלית חברה פרטית", "ישראלית חבר
 IL_FOREIGN = "חוץ"
 IL_COUNTRIES = {"ישראל": "IL", "ארצות הברית": "US", "אוסטריה": "AT", "גרמניה": "DE", "הולנד": "NL", "גיברלטר": "GI",
                 "איטליה": "IT", "הממלכה המאוחדת-אנגליה": "GB", "שוויץ": "CH", "ספרד": "ES", "ברמודה": "BM",
-                "פנמה": "PA", "קנדה": "CA", "איי הבתולה הבריטיים": "VG"}
+                "פנמה": "PA", "קנדה": "CA", "איי הבתולה הבריטיים": "VG",
+                # Added 2026-12-27: foreign companies whose country was outside the list above had no place at
+                # all and were anomalous (1,239 in the trial). Hebrew names as the Authority writes them.
+                "הממלכה המאוחדת": "GB", "אנגליה": "GB", "בריטניה": "GB", "סקוטלנד": "GB", "צרפת": "FR",
+                "בלגיה": "BE", "לוקסמבורג": "LU", "אירלנד": "IE", "דנמרק": "DK", "שוודיה": "SE", "נורבגיה": "NO",
+                "פינלנד": "FI", "פולין": "PL", "פורטוגל": "PT", "יוון": "GR", "קפריסין": "CY", "מלטה": "MT",
+                "צ'כיה": "CZ", "הונגריה": "HU", "רומניה": "RO", "בולגריה": "BG", "רוסיה": "RU", "אוקראינה": "UA",
+                "טורקיה": "TR", "ליכטנשטיין": "LI", "מונקו": "MC", "ג'רזי": "JE", "גרנזי": "GG", "האי מאן": "IM",
+                "איי קיימן": "KY", "איי בהאמה": "BS", "בהאמה": "BS", "קוראסאו": "CW", "האנטילים ההולנדיים": "CW",
+                "יפן": "JP", "סין": "CN", "הונג קונג": "HK", "סינגפור": "SG", "הודו": "IN", "קוריאה הדרומית": "KR",
+                "דרום קוריאה": "KR", "טייוואן": "TW", "תאילנד": "TH", "אוסטרליה": "AU", "ניו זילנד": "NZ",
+                "דרום אפריקה": "ZA", "מצרים": "EG", "ירדן": "JO", "איחוד האמירויות הערביות": "AE", "ברזיל": "BR",
+                "ארגנטינה": "AR", "מקסיקו": "MX", "צ'ילה": "CL", "קולומביה": "CO", "פרו": "PE", "אורוגוואי": "UY",
+                "מאוריציוס": "MU", "סיישל": "SC", "בליז": "BZ", "ארה\"ב": "US", "ארצות הברית של אמריקה": "US"}
+
+
+def il_country(text: str) -> str:
+    """An address's country as the Authority writes it, in Hebrew (or, now and then, an English name or code).
+    A country not listed is left out, never guessed."""
+    text = _clean(text)
+    return IL_COUNTRIES.get(text) or country_code(text) or ""
 
 
 def il_company_record(row: dict) -> dict:
@@ -167,11 +189,13 @@ def il_company_record(row: dict) -> dict:
     hebrew, english = _clean(row.get("name_he")), _clean(row.get("name_en"))
     if not IL_NUMBER.fullmatch(number) or not (hebrew or english):
         raise Skip("no company number or name")
-    name = hebrew or english
+    # Both names are registered. When the Hebrew one is unusable (a dot, a dash: 2026-12-27 trial) and the English
+    # one isn't, the English one is the legal name; otherwise the Hebrew one is kept and screened as it is.
+    name = english if english and not usable_name(hebrew) and usable_name(english) else (hebrew or english)
     foreign = kind.startswith(IL_FOREIGN)
     street = " ".join(x for x in (_clean(row.get("street")), _clean(row.get("house_number"))) if x)
     town = _clean(row.get("town"))
-    country = IL_COUNTRIES.get(_clean(row.get("country")), "")  # a country not listed is left out, never guessed
+    country = il_country(row.get("country"))
     return {
         "directoryId": mint("IL", "IL-ICA", number),
         "legalName": name,
@@ -184,7 +208,8 @@ def il_company_record(row: dict) -> dict:
         # A foreign company's date is its registration in Israel, not its incorporation.
         "incorporationDate": None if foreign else _date(row.get("incorporated")),
         "legalAddress": _address(addressLines=[street] if street else [], city=town,
-                                 postalCode=_clean(row.get("postcode")), country=country) if street or town else None,
+                                 postalCode=_clean(row.get("postcode")), country=country) if street or town or country
+        else None,
         "recordMode": "mirror",
     }
 

@@ -320,3 +320,104 @@ def japanese_country(address) -> str | None:
     if best:
         return best[1]
     return country_code(text.rsplit(",", 1)[1]) if "," in text else None
+
+
+# ISO 3166-1 alpha-3, read only from a column that holds such codes (country_code doesn't read three letters, which
+# collide with abbreviations elsewhere).
+_ALPHA3 = """
+AND AD ARE AE AFG AF ATG AG AIA AI ALB AL ARM AM AGO AO ARG AR ASM AS AUT AT AUS AU ABW AW AZE AZ BIH BA BRB BB
+BGD BD BEL BE BFA BF BGR BG BHR BH BDI BI BEN BJ BMU BM BRN BN BOL BO BES BQ BRA BR BHS BS BTN BT BWA BW BLR BY
+BLZ BZ CAN CA COD CD CAF CF COG CG CHE CH CIV CI COK CK CHL CL CMR CM CHN CN COL CO CRI CR CUB CU CPV CV CUW CW
+CYP CY CZE CZ DEU DE DJI DJ DNK DK DMA DM DOM DO DZA DZ ECU EC EST EE EGY EG ESP ES ETH ET FIN FI FJI FJ FLK FK
+FSM FM FRO FO FRA FR GAB GA GBR GB GRD GD GEO GE GGY GG GHA GH GIB GI GRL GL GMB GM GIN GN GNQ GQ GRC GR GTM GT
+GUM GU GUY GY HKG HK HND HN HRV HR HTI HT HUN HU IDN ID IRL IE ISR IL IMN IM IND IN IRQ IQ IRN IR ISL IS ITA IT
+JEY JE JAM JM JOR JO JPN JP KEN KE KGZ KG KHM KH KIR KI KNA KN KOR KR KWT KW CYM KY KAZ KZ LAO LA LBN LB LCA LC
+LIE LI LKA LK LBR LR LSO LS LTU LT LUX LU LVA LV LBY LY MAR MA MCO MC MDA MD MNE ME MDG MG MHL MH MKD MK MLI ML
+MMR MM MNG MN MAC MO MNP MP MLT MT MUS MU MDV MV MWI MW MEX MX MYS MY MOZ MZ NAM NA NCL NC NER NE NGA NG NIC NI
+NLD NL NOR NO NPL NP NZL NZ OMN OM PAN PA PER PE PNG PG PHL PH PAK PK POL PL PRI PR PSE PS PRT PT PLW PW PRY PY
+QAT QA ROU RO SRB RS RUS RU RWA RW SAU SA SLB SB SYC SC SWE SE SGP SG SVN SI SVK SK SLE SL SMR SM SEN SN SUR SR
+SLV SV SXM SX SWZ SZ TCA TC THA TH TUN TN TON TO TUR TR TTO TT TWN TW TZA TZ UKR UA UGA UG USA US URY UY UZB UZ
+VCT VC VEN VE VGB VG VIR VI VNM VN VUT VU WSM WS YEM YE ZAF ZA ZMB ZM ZWE ZW
+"""
+ALPHA3 = dict(zip(_ALPHA3.split()[0::2], _ALPHA3.split()[1::2]))
+
+
+def alpha3_code(text) -> str | None:
+    """'USA' -> 'US', 'DEU' -> 'DE', for a column that holds ISO alpha-3 codes; anything else -> None."""
+    return ALPHA3.get(" ".join(str(text or "").split()).upper())
+
+
+# Country names in French, as Québec's register writes them (matched like the English names: case, accents and
+# punctuation ignored).
+_TABLE_FR = """
+US|États-Unis|États-Unis d'Amérique|É.-U.
+GB|Royaume-Uni|Angleterre|Écosse|Pays de Galles|Grande-Bretagne
+DE|Allemagne
+CH|Suisse
+IT|Italie
+ES|Espagne
+NL|Pays-Bas|Hollande
+BE|Belgique
+LU|Luxembourg
+IE|Irlande
+DK|Danemark
+SE|Suède
+NO|Norvège
+FI|Finlande
+AT|Autriche
+PL|Pologne
+PT|Portugal
+GR|Grèce
+CY|Chypre
+MT|Malte
+RU|Russie
+TR|Turquie
+IL|Israël
+LB|Liban
+MA|Maroc
+TN|Tunisie
+DZ|Algérie
+EG|Égypte
+ZA|Afrique du Sud
+JP|Japon
+CN|Chine
+KR|Corée du Sud|Corée
+IN|Inde
+SG|Singapour
+HK|Hong Kong
+AU|Australie
+NZ|Nouvelle-Zélande
+MX|Mexique
+BR|Brésil
+AR|Argentine
+CL|Chili
+CO|Colombie
+PE|Pérou
+HT|Haïti
+JM|Jamaïque
+BB|Barbade
+BS|Bahamas
+BM|Bermudes
+KY|Îles Caïmans|Îles Cayman|Caïmans
+VG|Îles Vierges britanniques
+PA|Panama
+AE|Émirats arabes unis
+SA|Arabie saoudite
+LI|Liechtenstein
+MC|Monaco
+JE|Jersey
+GG|Guernesey
+IM|Île de Man
+FR|France
+CA|Canada
+"""
+FR_NAMES = {}
+for _line in _TABLE_FR.strip().splitlines():
+    _code, *_names = _line.split("|")
+    for _name in _names:
+        FR_NAMES[_norm(_name)] = _code
+
+
+def french_country(text) -> str | None:
+    """'ÉTATS-UNIS' -> 'US', 'Royaume-Uni' -> 'GB'; an English name or a two-letter code works too. None otherwise."""
+    return FR_NAMES.get(_norm(text)) or country_code(text)

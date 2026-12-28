@@ -143,7 +143,8 @@ def test_israel_companies_records():
     assert public["incorporationDate"] == "1990-03-04" and pbc["incorporationDate"] == "2013-06-03"
     # A foreign company: no Israeli jurisdiction, and its date is its registration in Israel.
     assert "legalJurisdiction" not in foreign and "incorporationDate" not in foreign
-    assert "legalAddress" not in foreign
+    # With no Israeli address, its country is still kept: without it the record had no place and was anomalous.
+    assert foreign["legalAddress"] == {"country": "US"}
     assert {r["legalStatus"]: category("il-ica", r["legalStatus"]) for r in kept} == {
         "מחוסלת מרצון": "dissolved", "פעילה": "active", "נגרעה מהמרשם": "inactive"}
 
@@ -155,3 +156,34 @@ def test_israel_companies_come_before_the_non_profits_list_in_the_registry():
     from lc_core.sources import pipelines
 
     assert [p["records_as"] for p in pipelines() if p["id"] in ("il-ica", "il-ica-npo")] == ["il-ica", "il-ica-npo"]
+
+
+def test_israel_companies_read_more_countries_and_never_guess():
+    """2026-12-27 trial: 1,239 foreign companies were anomalous (neither a jurisdiction nor a country)."""
+    from lc_ingest.bulk_batch8 import il_company_record, il_country
+    from datetime import date
+
+    from lc_ingest.repair import Screen
+
+    assert il_country("צרפת") == "FR" and il_country("איי קיימן") == "KY" and il_country("קפריסין") == "CY"
+    assert il_country("ישראל") == "IL" and il_country("Cyprus") == "CY"
+    assert il_country("ארץ לא ידועה") == "" and il_country("") == ""
+    row = {"number": "560000002", "name_he": "חברת חוץ", "type": "חוץ חברה פרטית", "status": "פעילה",
+           "country": "צרפת"}
+    record = il_company_record(row)
+    assert record["legalAddress"] == {"country": "FR"} and not record.get("legalJurisdiction")
+    assert Screen(date(2026, 12, 27)).record(record) is not None
+    unknown = il_company_record({**row, "number": "560000003", "country": ""})
+    assert not unknown.get("legalAddress")  # nothing to say where it is: still anomalous, never guessed
+
+
+def test_israel_companies_fall_back_to_the_english_name_only_when_the_hebrew_one_is_unusable():
+    from lc_ingest.bulk_batch8 import il_company_record
+
+    row = {"number": "512926593", "type": "ישראלית חברה פרטית", "status": "פעילה", "country": "ישראל"}
+    dotted = il_company_record({**row, "name_he": ".", "name_en": "EXAMPLE LTD"})
+    assert dotted["legalName"] == "EXAMPLE LTD" and dotted["otherNames"] == []
+    both = il_company_record({**row, "name_he": "דוגמה בע~מ", "name_en": "EXAMPLE LTD"})
+    assert both["legalName"] == "דוגמה בע~מ" and both["otherNames"] == ["EXAMPLE LTD"]
+    neither = il_company_record({**row, "name_he": ".", "name_en": "-"})
+    assert neither["legalName"] == "."  # left for the screen to mark anomalous, never invented
