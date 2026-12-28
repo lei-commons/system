@@ -1567,7 +1567,7 @@ sources:
     # Built 2026-12-20 on trial: lc_ingest.bulk_batch8 SWEDEN, the owner-supplied bundle in intake/se-bolagsverket/.
     # No GLEIF registration-authority code yet (none confirmed from the repository), so IDs are minted under
     # SE-BOLAGSVERKET; add the code before promotion if confirmed.
-    pipeline: {stage: trial, job: ingest-se, image: ingest-bulk, store: se-bolagsverket, records_as: se-bolagsverket,
+    pipeline: {stage: production, job: ingest-se, image: ingest-bulk, store: se-bolagsverket, records_as: se-bolagsverket,
                label: Bolagsverket (Sweden), refresh: when the owner adds a download,
                dataset: "Bolagsverket bulk file (bolagsverket_bulkfil)",
                attribution: "Source: Bolagsverket (Swedish Companies Registration Office), bulk file of basic company data; modified by lei-commons."}
@@ -2001,7 +2001,7 @@ sources:
         scripted reads; data-downloads' tools/clean_chbl.py).
       verified: false
     # Built 2026-12-16 on trial: lc_ingest.bulk_batch7 BASEL_LANDSCHAFT, the owner-supplied bundle in intake/ch-bl-zefix/.
-    pipeline: {stage: trial, job: ingest-ch-bl, image: ingest-bulk, store: ch-bl-zefix, records_as: ch-bl-zefix,
+    pipeline: {stage: production, job: ingest-ch-bl, image: ingest-bulk, store: ch-bl-zefix, records_as: ch-bl-zefix,
                label: Zefix (Basel-Landschaft), refresh: when the owner adds a download,
                dataset: "Firmen nach Zweck, Rechtsform und Standort (data.bl.ch 12480)",
                attribution: "Source: Federal Commercial Registry Office (Zefix), via the Canton of Basel-Landschaft (data.bl.ch); modified by lei-commons."}
@@ -2704,7 +2704,7 @@ sources:
     # number_schemes (docs/source-trials.md item 6): the registration number is the GOV.UK analytics identifier,
     # one or two letters for the kind of body and a number of one to four digits ("D1", "EA74", "PB1234"), so its
     # shape varies with the number's length (main shape 61% in the trial; the five letter-and-digit shapes 98%).
-    pipeline: {stage: trial, job: ingest-gb-govuk, image: ingest-bulk, store: gb-govuk-orgs,
+    pipeline: {stage: production, job: ingest-gb-govuk, image: ingest-bulk, store: gb-govuk-orgs,
                records_as: gb-govuk-orgs, label: GOV.UK organisations (UK central government), refresh: weekly,
                dataset: "GOV.UK organisations API",
                attribution: "Contains public sector information licensed under the Open Government Licence v3.0 (GOV.UK organisations, Government Digital Service).",
