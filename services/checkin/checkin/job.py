@@ -55,8 +55,59 @@ KEEP = ("event", "source", "publish", "job", "round", "records", "total", "new_r
         "modelCalls", "modelErrors", "fetchErrors", "stoppedBy", "lastErrorModel", "lastErrorFetch", "lastErrorDenied")
 
 
+# The longest stdout line the logs keep as one structured entry. A longer line arrives as plain text, and then nothing
+# that searches for the event finds it: not the daily email's alert, not the next check-in's "was the day reported?"
+# test, not status.yml (2026-12-28: the day's checkin-report grew past it and was lost as text; a 62,910-byte report
+# the day before was kept). Kept well under 64 KiB, the largest size seen to parse.
+LOG_LINE_MAX = 60_000
+LIST_KEPT = 5  # entries of a trial's vocabulary lists (legal forms, status words, shapes) kept when a line is trimmed
+
+
+def _size(record: dict) -> int:
+    return len(json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+
+def fit(record: dict, limit: int = LOG_LINE_MAX) -> dict:
+    """The record, small enough to stay one structured log entry. Only a report's ``details`` are trimmed, in steps
+    from least to most useful (anomaly examples, then long vocabulary lists, then the trials' rows, then all
+    details), and the steps taken are listed in ``trimmed``. The summary lines are never cut."""
+    if _size(record) <= limit or not isinstance(record.get("details"), dict):
+        return record
+    out = json.loads(json.dumps(record))
+    details, steps = out["details"], []
+    trials = [t for t in details.get("trials") or [] if isinstance(t, dict)]
+
+    def examples():
+        for t in trials:
+            for kind in (t.get("anomalyKinds") or {}).values():
+                if isinstance(kind, dict):
+                    kind.pop("examples", None)
+
+    def lists():
+        for t in trials:
+            for key, value in list(t.items()):
+                if isinstance(value, list) and len(value) > LIST_KEPT:
+                    t[key] = value[:LIST_KEPT]
+
+    def rows():
+        details["trials"] = [{k: t.get(k) for k in ("id", "job", "state", "records", "anomalousPct", "checks")
+                              if k in t} for t in trials]
+
+    def everything():
+        out["details"] = {}
+
+    for name, step in (("anomaly examples", examples), ("long lists", lists), ("trial rows", rows),
+                       ("all details", everything)):
+        step()
+        steps.append(name)
+        out["trimmed"] = steps
+        if _size(out) <= limit:
+            break
+    return out
+
+
 def log(record: dict) -> None:
-    print(json.dumps(record, sort_keys=True), flush=True)
+    print(json.dumps(fit(record), sort_keys=True, separators=(",", ":"), ensure_ascii=False), flush=True)
 
 
 def _keep(payload: dict) -> dict:
