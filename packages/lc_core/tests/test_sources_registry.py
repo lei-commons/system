@@ -84,6 +84,16 @@ def test_the_real_registry_declares_colombias_and_germanys_number_schemes():
     assert number_schemes("gleif") == {}
 
 
+def test_the_real_registry_declares_the_govuk_analytics_identifier_scheme():
+    import re
+
+    (pattern,) = number_schemes("gb-govuk-orgs").values()
+    for code in ("D1", "EA74", "PB123", "OT1234"):  # the shapes the 2026-12-27 trial measured
+        assert re.fullmatch(pattern, code)
+    for wrong in ("", "ABC12", "12", "D12345", "Cabinet Office"):  # a name or another column fails it
+        assert not re.fullmatch(pattern, wrong)
+
+
 DIFFS = {"enabled": False,"page": "https://example.test/download/sabun/", "section": "CSV", "file_date_format": "%Y%m%d",
          "max_per_run": 5, "overlap_days": 7}
 
