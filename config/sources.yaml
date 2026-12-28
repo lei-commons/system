@@ -1750,9 +1750,12 @@ sources:
     method: api
     licence: "Re-use under the KRS Act Art. 4b(2) and the Open Data Act Art. 24(1) (no licence named)"
     cadence: daily
-    status: active
+    status: disabled
     url: https://prs.ms.gov.pl/krs/openApi
     terms_url: https://prs.ms.gov.pl/krs/openApi
+    # Stopped (owner, 2026-12-28): "Current strategy will not work". There is no bulk file, and reading one number at a
+    # time gave 55 records in 93 minutes that day (136 requests, 23 of them answered 502), about 1,000 days for one
+    # pass. The reader stays in lc_ingest.bulk_batch10. Re-enable if the Ministry publishes a bulk file.
     licence_record:  # licence pass-through §3.1: no licence named; the statutory basis the owner cited (2026-12-22)
       id: "Provider-Terms"
       name: null
@@ -1781,16 +1784,6 @@ sources:
         Art. 4b(2) of the KRS Act and Art. 24(1) of the Open Data Act. Board members, proxies and partners
         (section 2) are never read.
       verified: false
-    # Built 2026-12-22 on trial: lc_ingest.bulk_batch10 POLAND. Each run reads api.numbers_per_run numbers from a
-    # cursor in the store's manifest and up to api.bulletin_numbers of the numbers the bulletins list since the last
-    # run, each in register P, then S. Minted under PL-KRS (no GLEIF code for the register is confirmed in the
-    # repository; add it before promotion if one is). A full extract per number: only current entities answer, so a
-    # deleted one is never listed.
-    pipeline: {stage: trial, job: ingest-pl-krs, image: ingest-bulk, store: pl-krs, records_as: pl-krs,
-               label: Krajowy Rejestr Sądowy (Poland), refresh: daily,
-               dataset: "Krajowy Rejestr Sądowy, open API (api-krs.ms.gov.pl)",
-               attribution: "Source: Krajowy Rejestr Sądowy (National Court Register), Ministry of Justice of Poland, open API; modified by lei-commons.",
-               api: {numbers_per_run: 900, bulletin_numbers: 100, bulletin_days: 3, top: 1300000}}
 
   - id: us-tx-franchise
     name: "Texas Comptroller active franchise tax permit holders (data.texas.gov)"

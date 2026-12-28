@@ -32,6 +32,7 @@ def settings(config: dict) -> dict:
     config = config or {}
     sources = config.get("sources") or {}
     timeouts = config.get("timeouts_minutes") or {}
+    trials = config.get("trials") or {}
     if "default" not in timeouts:
         raise CycleConfigError("timeouts_minutes needs a default")
     timeout_minutes = {str(job): _whole(v, 10, 1440, f"timeouts_minutes.{job}") for job, v in timeouts.items()}
@@ -48,6 +49,7 @@ def settings(config: dict) -> dict:
         "retries": _whole(sources.get("retries"), 0, 12, "sources.retries"),
         "browser_fallback_after_failures": _whole(sources.get("browser_fallback_after_failures"), 1, 20,
                                                   "sources.browser_fallback_after_failures"),
+        "trials_parallel": _whole(trials.get("parallel", 1), 1, 10, "trials.parallel"),
         "schedule_utc": when,
         "dedi_check_utc": dedi_check,
         "timeout_minutes": timeout_minutes,

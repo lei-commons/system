@@ -34,6 +34,15 @@ def _n(value) -> str:
     return f"{value:,}" if isinstance(value, int) and not isinstance(value, bool) else str(value)
 
 
+def _took(seconds) -> str:
+    """A run's length in words: 45 s, 12 min, 1 h 33 min."""
+    seconds = round(seconds or 0)
+    if seconds < 60:
+        return f"{seconds} s"
+    minutes = round(seconds / 60)
+    return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60} min"
+
+
 def _refs(record: dict, skip=("event", "reason")) -> dict:
     """Scalar fields only: counts, keys, hashes. Nested values are left out."""
     return {k: v for k, v in sorted(record.items()) if k not in skip and isinstance(v, SCALARS) and v is not None}
@@ -163,6 +172,21 @@ def _event(actor: str, record: dict) -> Event | None:
     if kind == "source-unavailable":
         reason = str(record.get("why") or "the source is unavailable")
         return Event(actor, "left alone", subject, "skipped", reason, refs=_refs(record))
+    if kind == "trial-started":  # a source on trial (docs/source-trials.md): every run's start and end (owner, 2026-12-28)
+        return Event(actor, "started the trial of", subject, "done", "measuring only; nothing is published", refs=_refs(record))
+    if kind == "trial-finished":
+        outcome = str(record.get("outcome") or "failed")
+        took = _took(record.get("seconds"))
+        why = " ".join(str(record.get("why") or "").split())[:300]
+        if outcome == "done":
+            decision, reason = "done", f"{_n(record.get('records', 0))} records measured in {took}"
+        elif outcome == "already-done":
+            decision, reason = "skipped", f"nothing new to measure; took {took}"
+        elif outcome in ("failed", "denied"):
+            decision, reason = "failed", f"failed after {took}" + (f": {why}" if why else "")
+        else:  # waiting for a credential or a file, still down, busy, or the system isn't running
+            decision, reason = "skipped", f"{outcome} after {took}" + (f": {why}" if why else "")
+        return Event(actor, "finished the trial of", subject, decision, reason, refs=_refs(record))
     if kind == "recovery-started":  # services/checkin: one run of the cycle when the day's didn't finish
         what = "a recovery run" if record.get("recovery") else "a catch-up run"
         return Event(actor, "started", f"{what} of the daily cycle", "done", record.get("reason") or "", refs=_refs(record))
@@ -236,6 +260,21 @@ class Recorder:
         if event is not None:
             event.trigger, event.run_id = self.trigger, self.run_id
             self.events.append(event)
+
+    def now(self, record: dict, bucket, label: str) -> str | None:
+        """Log one record and write its event at once, as an object of its own, not with the run's others at its end:
+        a run still going, or killed before it could write, then shows in the log. Never raises."""
+        self._log(record)
+        try:
+            event = _event(self.actor, record)
+            if event is None:
+                return None
+            event.trigger, event.run_id = self.trigger, self.run_id
+            entry = {k: getattr(event, k) for k in CORE}
+            return write_events(bucket, [entry], label=f"{label}-{self.run_id or 'local'}")
+        except Exception as exc:  # recorded in the job's own log instead
+            self._log({"event": "decisions-unwritten", "error": type(exc).__name__})
+            return None
 
     def write(self, bucket, workdir: str = "/tmp") -> str | None:
         """Write this run's events as one new object. Never raises: the log must not stop the work."""

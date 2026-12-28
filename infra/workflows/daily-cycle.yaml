@@ -257,46 +257,47 @@ main:
       - condition: ${recovery}
         next: wrap_up
   - trials:
-      for:
-        value: job
-        in:
-        - ingest-us-ia
-        - ingest-qc
-        - ingest-us-fl
-        - ingest-ro
-        - ingest-se
-        - ingest-il-ica
-        - ingest-pl-krs
-        - ingest-co-rues
-        - ingest-ch-bl
-        - ingest-sk
-        - ingest-lt
-        - ingest-md
-        - ingest-au-acnc
-        - ingest-gb-fts
-        - ingest-gb-govuk
-        - ingest-de-or
-        - ingest-va
-        - ingest-ca-odbus
-        steps:
-        - trial_run:
-            try:
-              call: googleapis.run.v2.projects.locations.jobs.run
-              args:
-                name: ${"projects/" + project + "/locations/" + region + "/jobs/" + job}
-                connector_params:
-                  timeout: 7200
-            except:
-              as: e
-              steps:
-              - trial_log_failure:
-                  call: sys.log
-                  args:
-                    severity: WARNING
-                    json:
-                      event: trial-failed
-                      job: ${job}
-                      error: ${e}
+      parallel:
+        concurrency_limit: 3
+        for:
+          value: job
+          in:
+          - ingest-us-ia
+          - ingest-qc
+          - ingest-us-fl
+          - ingest-ro
+          - ingest-se
+          - ingest-il-ica
+          - ingest-co-rues
+          - ingest-ch-bl
+          - ingest-sk
+          - ingest-lt
+          - ingest-md
+          - ingest-au-acnc
+          - ingest-gb-fts
+          - ingest-gb-govuk
+          - ingest-de-or
+          - ingest-va
+          - ingest-ca-odbus
+          steps:
+          - trial_run:
+              try:
+                call: googleapis.run.v2.projects.locations.jobs.run
+                args:
+                  name: ${"projects/" + project + "/locations/" + region + "/jobs/" + job}
+                  connector_params:
+                    timeout: 7200
+              except:
+                as: e
+                steps:
+                - trial_log_failure:
+                    call: sys.log
+                    args:
+                      severity: WARNING
+                      json:
+                        event: trial-failed
+                        job: ${job}
+                        error: ${e}
   - web_claims:
       try:
         call: googleapis.run.v2.projects.locations.jobs.run

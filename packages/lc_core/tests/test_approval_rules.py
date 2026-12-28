@@ -137,8 +137,8 @@ def _cycle_moving(job, cycle_text=REAL_CYCLE):
                 if "sources" in item:
                     item["sources"].append(job)
         if "trials" in step:
-            step["trials"]["for"]["in"].remove(job)
-    data["main"]["steps"] = [s for s in data["main"]["steps"] if not ("trials" in s and not s["trials"]["for"]["in"])]
+            step["trials"]["parallel"]["for"]["in"].remove(job)
+    data["main"]["steps"] = [s for s in data["main"]["steps"] if not ("trials" in s and not s["trials"]["parallel"]["for"]["in"])]
     return yaml.safe_dump(data, sort_keys=False)
 
 
