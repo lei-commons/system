@@ -2878,23 +2878,24 @@ sources:
       verified: false
 
   - id: us-va-scc
-    name: "Virginia State Corporation Commission business entities (CIS open data files)"
+    name: "Virginia State Corporation Commission business entities (Virginia Open Data Portal)"
     country: "US"
     access: open
     method: bulk
     licence: "public records (no licence stated)"
-    cadence: weekly
+    cadence: irregular
     status: active
-    url: https://cis.scc.virginia.gov
+    url: https://data.virginia.gov/organization/state-corporate-commission
     terms_url: https://www.scc.virginia.gov
     assessment:
       risk: medium
       commercial: "unclear; not stated"
       attribution: "not stated"
       summary: >-
-        Since 2020 the SCC's Clerk's Information System publishes open data files of business entities (name,
-        type, status, creation date, addresses), weekly; the 2026-11-21 scan had found only the paid feed.
-        Officer names are in the files and would never be read. Roughly 1M+ entities including inactive (estimate).
+        The SCC publishes its business entity register on the Virginia Open Data Portal, one dataset per kind of
+        entity (corporations, LLCs, limited partnerships, business trusts), refreshed now and then (last in March
+        2026), so records carry their file's date. No licence is stated on the portal. Officers are a separate
+        dataset, never fetched. Roughly 1M+ entities including inactive (estimate).
       verified: false
     licence_record:  # licence pass-through §3.1, from this entry's licence and terms_url (no licence stated)
       id: "Provider-Terms"
@@ -2903,22 +2904,22 @@ sources:
       version: null
       stated: false
       label: "Licence terms as per the data source provider"
-      basis: "Virginia public records, offered by the State Corporation Commission's Clerk's Information System as a free download (Business Entity Data File); no licence is stated for the data file."
+      basis: "Virginia public records, published by the State Corporation Commission on the Virginia Open Data Portal (data.virginia.gov); the portal states no licence for these datasets."
       class: "provider-terms"
       permissions: {commercial: false, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: false, no_endorsement: false}
-      attribution_text: "Source: Virginia State Corporation Commission, Clerk's Information System (Business Entity Data File)."
+      attribution_text: "Source: Virginia State Corporation Commission, business entity datasets on the Virginia Open Data Portal."
       notice_text: null
       terms_url: "https://www.scc.virginia.gov"
       click_through: false
       verified_by: "lei-commons (from the registry)"
       verified_on: "2026-12-27"
-    # Built 2026-12-27 on trial: lc_ingest.bulk_batch13 VIRGINIA, the weekly Business Entity Data File found on the CIS
-    # download page; only the corporation, LLC, LP and business trust files are opened (never officers, agents or
-    # general partnerships).
+    # Built 2026-12-27 on trial: lc_ingest.bulk_batch13 VIRGINIA. The owner chose the open-data portal on 2026-12-28 (the
+    # CIS download page serves a program only its menu): the corporation, LLC, LP and business trust datasets (never
+    # officers, agents or general partnerships), labelled as of their files' dates.
     pipeline: {stage: trial, job: ingest-va, image: ingest-bulk, store: us-va-scc, records_as: us-va-scc,
                label: Virginia State Corporation Commission, refresh: weekly,
-               dataset: "Virginia SCC Clerk's Information System: Business Entity Data File",
-               attribution: "Source: Virginia State Corporation Commission, Clerk's Information System (Business Entity Data File)."}
+               dataset: "Virginia Open Data Portal: SCC corporation, LLC, limited partnership and business trust datasets",
+               attribution: "Source: Virginia State Corporation Commission, business entity datasets on the Virginia Open Data Portal."}
 
   - id: us-ak-corps
     name: "Alaska Division of Corporations corporations directory"
