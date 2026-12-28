@@ -261,11 +261,30 @@ def test_slow_official_sites_get_a_longer_wait_within_bounds(policy):
     assert policy.upstream_timeouts["www2.sunat.gob.pe"] == 180 and "api.gleif.org" not in policy.upstream_timeouts
     # large single exports from open-data portals start slowly (Pennsylvania 2026-12-04, Colombia 2026-12-25)
     assert policy.upstream_timeouts["data.pa.gov"] >= 180 and policy.upstream_timeouts["www.datos.gov.co"] >= 180
+    assert policy.upstream_timeouts["data.gov.ro"] >= 180  # its catalogue's first answer (Romania 2026-12-27, 12-28)
     for bad in ({"example.com": 60}, {"www2.sunat.gob.pe": 5}, {"www2.sunat.gob.pe": 3600}):
         cfg = good_cfg()
         cfg["upstream_timeouts"] = bad
         with pytest.raises(ConfigError):
             Policy(cfg)
+
+
+def test_a_timeout_says_whether_the_target_ever_accepted_the_connection(monkeypatch):
+    import socket
+
+    from conduct_proxy.upstream import ConnectTimeout, Upstream
+
+    def never(*a, **k):
+        raise TimeoutError("timed out")
+
+    up = Upstream(timeout=0.2, resolve=lambda h, p: "127.0.0.1")
+    with socket.create_server(("127.0.0.1", 0)) as quiet:  # accepts (its backlog does), then never answers
+        with pytest.raises(TimeoutError) as slow:
+            up.open("http", "quiet.example", quiet.getsockname()[1], "GET", "/", {})
+    assert type(slow.value) is TimeoutError
+    monkeypatch.setattr(socket, "create_connection", never)
+    with pytest.raises(ConnectTimeout):
+        up.open("http", "gone.example", 80, "GET", "/", {})
 
 
 def test_the_upstream_uses_a_host_s_own_wait():

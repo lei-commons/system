@@ -64,6 +64,11 @@ class _PinnedHTTPS(http.client.HTTPSConnection):
 UPSTREAM_TIMEOUT_S = 30.0
 
 
+class ConnectTimeout(TimeoutError):
+    """The target never accepted the connection, so a longer wait for its answer won't help. A plain TimeoutError
+    means it accepted and then didn't answer in time (Romania's trial, 2026-12-28: the refusal didn't say which)."""
+
+
 class Upstream:
     def __init__(self, timeout: float = UPSTREAM_TIMEOUT_S, resolve=resolve_public, timeouts=None):
         self._timeout = timeout
@@ -82,6 +87,12 @@ class Upstream:
         try:
             conn.request(method, target, body=body, headers=headers)
             return conn, conn.getresponse()
+        except TimeoutError as exc:
+            connected = conn.sock is not None
+            conn.close()
+            if connected:
+                raise
+            raise ConnectTimeout(f"no connection within {timeout:g} s") from exc
         except Exception:
             conn.close()
             raise

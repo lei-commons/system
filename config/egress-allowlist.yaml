@@ -202,6 +202,9 @@ upstream_timeouts:
   # Colombia's open-data portal (co-rues): its one large Socrata CSV export timed out at the default 30 s before
   # it started answering (2026-12-25), as Pennsylvania's did.
   www.datos.gov.co: 180
+  # Romania's open-data catalogue (ro-onrc): its trial's first request timed out at the default 30 s on 2026-12-27
+  # and 2026-12-28.
+  data.gov.ro: 180
 
 crawler_policy:
   methods: [GET, HEAD]
