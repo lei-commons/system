@@ -23,11 +23,12 @@ like data rather than a header (a file without one) is described, never shown: i
   never written. Sole traders and other natural persons (legal forms 101-108, or a form naming a natural person,
   farmer or liberal profession) are dropped there, as is an entity without a legal form. Minted under SK-RPO with the
   IČO (8 digits). The bucket's name is not confirmed: pipeline.api.bucket overrides the default.
-- United States, Virginia (State Corporation Commission, Clerk's Information System, public records): the weekly
-  Business Entity Data File, one ZIP, found on the CIS download page. Only the corporation, LLC, limited partnership
-  and business trust files are opened (by their names); the officers, registered agents, amendments, mergers, name
-  history and reserved names files, and general partnerships (usually people), are never opened. Columns are read by
+- United States, Virginia (State Corporation Commission, public records, no licence stated): the business entity
+  datasets the SCC publishes on the Virginia Open Data Portal (data.virginia.gov), found through its catalogue: the
+  corporation, LLC, limited partnership and business trust files, CSV or XLSX. The officers, mergers, amendments, liens,
+  reserved names and PSA datasets, and general partnerships (usually people), are never fetched. Columns are read by
   name, with or without the file's own prefix (Corp-ID, LLC-Name); registered agents' columns (RA-...) never match.
+  The files are refreshed now and then (last in March 2026), so each record has an as-of label with its file's date.
   Minted under US-VA-SCC; legalJurisdiction US-VA for a Virginia entity, else the state or country it was formed in
   (and then no incorporation date: the file's date is when it registered in Virginia).
 """
@@ -37,7 +38,6 @@ from __future__ import annotations
 import codecs
 import csv
 import gzip
-import html
 import io
 import json
 import os
@@ -47,15 +47,14 @@ import tempfile
 import unicodedata
 import urllib.parse
 import xml.etree.ElementTree as ET
-import zipfile
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 
 from lc_core.directory_id import mint
 from lc_core.fetch import FetchError
 
 from .bulk import Profile, _clean, _unquote
-from .bulk_batch3 import _address, _dmy
+from .bulk_batch3 import _address, _dmy, xlsx_rows
 from .bulk_batch10 import _event, _settings
 from .gleif import Skip
 from .socrata import us_address, us_jurisdiction
@@ -748,97 +747,119 @@ SLOVAKIA = Profile(
     guard_names=True, ra="SK-RPO", read=_jsonl_read, mapper=sk_record, locate=sk_locate, fetch=sk_fetch)
 
 
-# ---- United States, Virginia: SCC Clerk's Information System, Business Entity Data File ----
+# ---- United States, Virginia: SCC business entities on the Virginia Open Data Portal ----
 
-VA_HOST = "cis.scc.virginia.gov"
-VA_PAGE = f"https://{VA_HOST}/EntitySearch/DownloadReports"
-VA_LINK = re.compile(r"<a\b([^>]*)>(.*?)</a\s*>", re.I | re.S)
-VA_HREF = re.compile(r"""\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.I)
-VA_WANTED = re.compile(r"business\s*entit", re.I)
-VA_DATED = (re.compile(r"(\d{4})-(\d{2})-(\d{2})"), re.compile(r"(?<!\d)(\d{4})(\d{2})(\d{2})(?!\d)"))
-# The files read, by their names (letters only, lower case: "Corp.csv" is corp). Anything else is never opened.
-VA_KINDS = {
-    "corp": "Corporation", "corps": "Corporation", "corporation": "Corporation", "corporations": "Corporation",
-    "llc": "Limited liability company", "llcs": "Limited liability company",
-    "limitedliabilitycompany": "Limited liability company", "limitedliabilitycompanies": "Limited liability company",
-    "lp": "Limited partnership", "lps": "Limited partnership", "limitedpartnership": "Limited partnership",
-    "limitedpartnerships": "Limited partnership",
-    "bt": "Business trust", "businesstrust": "Business trust", "businesstrusts": "Business trust",
-}
-VA_REQUIRED_KINDS = ("Corporation", "Limited liability company")
+# The owner chose this route on 2026-12-28: the CIS download page served our job only its menu (its file link sits
+# behind a browser-only step, never worked around), and the same register is published on data.virginia.gov by the
+# SCC, one dataset per kind of entity, each one file (CSV or XLSX), last refreshed in March 2026. Records carry
+# their file's date as an ``as-of:`` label, as for other dated snapshots.
+VA_HOST = "data.virginia.gov"
+VA_PAGE = f"https://{VA_HOST}/organization/state-corporate-commission"
+VA_PACKAGE = f"https://{VA_HOST}/api/3/action/package_show?id=" + "{name}"
+# The datasets read, by their names on the portal. Officers, mergers, amendments, liens, reserved names, the PSA list
+# and general partnerships (usually people) are never fetched.
+VA_PACKAGES = {"corporation": "Corporation", "llc-limited-liability-company": "Limited liability company",
+               "limited-partnership": "Limited partnership", "business-trusts": "Business trust"}
+VA_FORMATS = ("csv", "xlsx")
 VA_FIELDS = Fields(
     {"id": ("ID", "EntityID", "Entity ID", "Entity Number", "EntityNo", "Number"),
      "name": ("Name", "EntityName", "Entity Name")},
     {"status": ("Status", "EntityStatus", "Entity Status", "StatusDescription"),
      "formed": ("IncDate", "IncorpDate", "Incorporation Date", "FormationDate", "Formation Date", "OrganizationDate",
                 "OrgDate", "DateFormed", "CreationDate", "RegistrationDate"),
-     "place": ("StateInc", "IncState", "IncorpState", "State of Incorporation", "StateOfFormation", "State of Formation",
-               "FormationState", "Jurisdiction", "Jurisdiction of Formation", "Domicile", "DomicileState", "HomeState"),
+     "place": ("StateInc", "IncState", "IncorpState", "State of Incorporation", "StateOfFormation",
+               "State of Formation", "FormationState", "Jurisdiction", "Jurisdiction of Formation", "Domicile", "DomicileState", "HomeState"),
      "street1": ("Street1", "Street 1", "Address1", "AddressLine1", "PrincipalStreet1", "POStreet1"),
      "street2": ("Street2", "Street 2", "Address2", "AddressLine2", "PrincipalStreet2", "POStreet2"),
      "city": ("City", "PrincipalCity", "POCity"), "state": ("State", "PrincipalState", "POState"),
      "zip": ("Zip", "ZipCode", "PostalCode", "PrincipalZip", "POZip")},
     prefixes=("corporation", "corp", "llc", "lp", "bt", "entity", "business"))
+VA_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
-def _va_stem(member: str) -> str:
-    base = member.rsplit("/", 1)[-1]
-    base = base.rsplit(".", 1)[0] if re.search(r"\.(csv|txt|dat)$", base, re.I) else base
-    return re.sub(r"[^a-z]", "", base.casefold())
+def _va_resource(package: dict, name: str) -> dict:
+    """The dataset's data file: its one CSV or XLSX resource (the CSV if it has both)."""
+    resources = [r for r in package.get("resources") or [] if isinstance(r, dict)]
+    for wanted in VA_FORMATS:
+        found = next((r for r in resources if _clean(r.get("format")).casefold() == wanted
+                      or (r.get("url") or "").casefold().split("?")[0].endswith("." + wanted)),
+                     None)
+        if found:
+            return found
+    raise _layout("us-va-scc", f"the portal's dataset {name}", f"CSV or XLSX file (one of {list(VA_FORMATS)})",
+                  [f"{_clean(r.get('format'))[:10]} {_stem(r.get('url'))[:60]}" for r in resources][:20])
 
 
-def va_locate(gateway, today: date = None):
-    """The data file's link on the CIS download page: (the date in its link, else the ISO week; its URL)."""
-    page = io.BytesIO()
-    gateway.download(VA_PAGE, page)
-    text = page.getvalue().decode("utf-8", "replace")
-    links = []
-    for attrs, inner in VA_LINK.findall(text):
-        m = VA_HREF.search(attrs)
-        if not m:
+def va_locate(gateway):
+    """Each dataset's file and the day it was changed: (the newest day, 'us-va-scc|<dataset>@<day>=<url>|...'). All four
+    must be there: a dataset left out for a day would look like thousands of entities removed."""
+    files, days = [], []
+    for name in VA_PACKAGES:
+        answer = gateway.get_json(VA_PACKAGE.format(name=name))
+        package = answer.get("result") if isinstance(answer, dict) else None
+        if not isinstance(package, dict):
+            raise _layout("us-va-scc", f"the portal's answer for the dataset {name}", "result",
+                          sorted(_key_paths(answer, depth=2)))
+        resource = _va_resource(package, name)
+        url = _https(resource.get("url"), VA_HOST, f"Virginia's {name} file")
+        stamps = (resource.get("last_modified"), resource.get("created"), package.get("metadata_modified"))
+        day = next((m[0] for m in (VA_DAY.match(_clean(s)) for s in stamps) if m), None)
+        if not day:
+            raise ValueError(f"Virginia's {name} file doesn't say when it was changed")
+        days.append(day)
+        files.append(f"{name}@{day}={url}")
+    return max(days), "|".join(["us-va-scc", *files])
+
+
+def _va_rows(path: str, what: str):
+    """Rows of one downloaded file (CSV, or an XLSX's first sheet) as {field: value}, only VA_FIELDS' columns."""
+    with open(path, "rb") as f:
+        head = f.read(4)
+        f.seek(0)
+        if head != b"PK\x03\x04":
+            yield from _csv_rows(f, VA_FIELDS, what, "us-va-scc")
+            return
+        data = f.read()
+    rows = xlsx_rows(data)
+    del data
+    header = next(rows, None)
+    if not header:
+        raise _layout("us-va-scc", what, "header row", "<an empty sheet>")
+    index = VA_FIELDS.resolve(header, what, "us-va-scc")
+    for values in rows:
+        if not any(_clean(v) for v in values):
             continue
-        href = html.unescape(next(g for g in m.groups() if g is not None)).strip()
-        words = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", inner)).split())
-        links.append((href, words))
-    usable = [(h, w) for h, w in links if h and not h.lower().startswith(("javascript:", "#", "mailto:"))]
-    chosen = (next((h for h, w in usable if VA_WANTED.search(w) and re.search(r"\.zip\b", h, re.I)), None)
-              or next((h for h, w in usable if VA_WANTED.search(w) or VA_WANTED.search(h)), None)
-              or next((h for h, w in usable if re.search(r"\.zip\b", h, re.I)), None))
-    if not chosen:
-        raise _layout("us-va-scc", "the CIS download page", "link to the Business Entity data file",
-                      [f"{w[:60]} -> {h[:100]}" for h, w in links][:30] or f"<no links in {len(text)} characters>")
-    url = _https(urllib.parse.urljoin(VA_PAGE, chosen), VA_HOST, "Virginia's data file")
-    for pattern in VA_DATED:
-        m = pattern.search(chosen)
-        if m:
-            try:
-                return date(int(m[1]), int(m[2]), int(m[3])).isoformat(), url
-            except ValueError:
-                pass
-    year, week, _ = (today or date.today()).isocalendar()
-    return f"{year}-W{week:02d}", url
+        yield {f: _clean(values[i]) if i < len(values) else "" for f, i in index.items()}
 
 
-def va_read(binary_file):
-    """Every row of the corporation, LLC, LP and business trust files, as {field: value, "_kind": its kind}. No other
-    member is opened; a ZIP without the corporation and LLC files stops the run with its member names."""
-    with zipfile.ZipFile(binary_file) as z:
-        members = [n for n in z.namelist() if not n.endswith("/")]
-        chosen = {n: VA_KINDS[_va_stem(n)] for n in members if _va_stem(n) in VA_KINDS}
-        missing = [k for k in VA_REQUIRED_KINDS if k not in chosen.values()]
-        if missing:
-            raise _layout("us-va-scc", "the Business Entity data file", f"file for {missing}", members[:60])
-        _event({"event": "va-members", "source": "us-va-scc", "read": sorted(chosen),
-                "not_opened": sorted(set(members) - set(chosen))[:60]})
-        for name in sorted(chosen):
-            with z.open(name) as raw:
-                for row in _csv_rows(raw, VA_FIELDS, name, "us-va-scc"):
-                    row["_kind"] = chosen[name]
-                    yield row
+def va_fetch(gateway, url: str, out) -> int:
+    """Download each dataset's file in turn (one at a time: the disk is memory), and write one JSON line per entity
+    with only VA_FIELDS' columns, its kind and its file's day. Counts go in a ``va-read`` event."""
+    _, *files = url.split("|")
+    counts, days = Counter(), {}
+    out.write(b"\n")  # never an empty file (the run's file check refuses one)
+    written = 1
+    with tempfile.TemporaryDirectory(prefix="us-va-scc-") as work:
+        for entry in files:
+            label, _, target = entry.partition("=")
+            name, _, day = label.partition("@")
+            kind = VA_PACKAGES[name]
+            days[kind] = day
+            path = f"{work}/{name}"
+            with open(path, "wb") as f:
+                gateway.download(target, f)
+            for row in _va_rows(path, f"the {name} file"):
+                written += out.write(_line({**{k: v for k, v in row.items() if v}, "_kind": kind, "_asof": day}))
+                counts[kind] += 1
+            os.remove(path)
+    _event({"event": "va-read", "source": "us-va-scc", "as_of": days, "rows": dict(counts)})
+    return written
 
 
 def _va_date(value) -> str | None:
-    text = _clean(value).split(" ")[0]
+    text = _clean(value).split(" ")[0].split("T")[0]
+    if re.fullmatch(r"\d{5}(\.\d+)?", text):  # a workbook's date: days since 1899-12-30
+        return (date(1899, 12, 30) + timedelta(days=int(text[:5]))).isoformat()
     m = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", text)
     if m:
         text = f"{m[3]}-{int(m[1]):02d}-{int(m[2]):02d}"
@@ -865,6 +886,7 @@ def va_record(row: dict) -> dict:
     jurisdiction = va_jurisdiction(row.get("place"))
     address = us_address(row.get("city"), row.get("state"), row.get("zip"),
                          lines=(row.get("street1"), row.get("street2")))
+    asof = _clean(row.get("_asof"))
     return {
         "directoryId": mint("US", "US-VA-SCC", number),
         "legalName": name,
@@ -876,12 +898,14 @@ def va_record(row: dict) -> dict:
         # A foreign entity's date is when it registered in Virginia, not when it was formed.
         "incorporationDate": _va_date(row.get("formed")) if jurisdiction == "US-VA" else None,
         "legalAddress": address if address.get("city") or address.get("addressLines") else None,
+        # The portal's files are refreshed now and then (last in March 2026): every record says how old it is.
+        "labels": [f"as-of:{asof}"] if asof else [],
         "recordMode": "mirror",
     }
 
 
 VIRGINIA = Profile(
-    source="us-va-scc", job="ingest-va", store="us-va-scc", filename="us-va-scc", extension=".zip", file_url=VA_PAGE,
-    guard_names=True, ra="US-VA-SCC", read=va_read, mapper=va_record, locate=va_locate)
+    source="us-va-scc", job="ingest-va", store="us-va-scc", filename="us-va-scc", extension=".jsonl", file_url=VA_PAGE,
+    guard_names=True, ra="US-VA-SCC", read=_jsonl_read, mapper=va_record, locate=va_locate, fetch=va_fetch)
 
 BATCH13 = (ROMANIA, SLOVAKIA, VIRGINIA)

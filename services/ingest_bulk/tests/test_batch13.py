@@ -1,4 +1,4 @@
-"""Batch 13, on trial: Romania's ONRC open data, Slovakia's RPO snapshot and Virginia's SCC Business Entity data file.
+"""Batch 13, on trial: Romania's ONRC open data, Slovakia's RPO snapshot and Virginia's SCC datasets.
 Every input is synthetic, in the layouts the publishers are expected to use (none was read while building)."""
 
 import gzip
@@ -11,8 +11,8 @@ import pytest
 from lc_core.directory_id import mint
 from lc_core.fetch import FetchError
 from lc_ingest import bulk_batch13
-from lc_ingest.bulk_batch13 import (RO_SEARCH, ROMANIA, SLOVAKIA, VA_PAGE, VIRGINIA, json_entities, ro_fetch,
-                                    ro_locate, ro_number, sk_fetch, sk_locate, va_locate)
+from lc_ingest.bulk_batch13 import (RO_SEARCH, ROMANIA, SLOVAKIA, VA_PACKAGE, VIRGINIA, json_entities, ro_fetch,
+                                    ro_locate, ro_number, sk_fetch, sk_locate, va_fetch, va_locate)
 from lc_ingest.gleif import Skip
 from ingest_bulk.job import find_for
 
@@ -329,30 +329,43 @@ def test_json_entities_reads_arrays_wrappers_and_lines_across_chunk_boundaries(m
 
 # ---- Virginia ----
 
-PAGE = b"""<html><body><h1>Download Reports</h1>
-<a href="/EntitySearch/Help">Help</a>
-<a class="btn" href="/DataDownload/Files/BusinessEntityData_20261220.zip?x=1&amp;y=2"><span>Business Entity</span>
- Data File</a>
-<a href="javascript:void(0)">Business Entity Report</a>
-</body></html>"""
+VA_FILES = {"corporation": ("XLSX", "corp.xlsx", "2026-03-24"),
+            "llc-limited-liability-company": ("CSV", "llc.csv", "2026-03-25"),
+            "limited-partnership": ("XLSX", "lp.xlsx", "2026-03-23"), "business-trusts": ("XLSX", "bt.xlsx", "2026-03-24")}
 
 
-def test_virginia_finds_the_data_file_link_on_the_page():
-    key, url = va_locate(Gateway(files={VA_PAGE: PAGE}), today=date(2026, 12, 27))
-    assert key == "2026-12-20"
-    assert url == "https://cis.scc.virginia.gov/DataDownload/Files/BusinessEntityData_20261220.zip?x=1&y=2"
-    undated = PAGE.replace(b"BusinessEntityData_20261220.zip", b"Download/BusinessEntity")
-    assert va_locate(Gateway(files={VA_PAGE: undated}), today=date(2026, 12, 27)) == (
-        "2026-W52", "https://cis.scc.virginia.gov/DataDownload/Files/Download/BusinessEntity?x=1&y=2")
+def va_url(name):
+    return f"https://data.virginia.gov/dataset/{name}/resource/1/download/{VA_FILES[name][1]}"
 
 
-def test_virginia_locate_fails_with_the_links_it_found(capsys):
-    page = b'<html><a href="/Home">Home</a><a href="https://elsewhere.example/x.zip">Elsewhere</a></html>'
+def va_answers():
+    return {VA_PACKAGE.format(name=name): {"success": True, "result": {"name": name, "resources": [
+        {"format": "PDF", "url": "https://data.virginia.gov/notes.pdf", "last_modified": "2026-05-01T00:00:00"},
+        {"format": kind, "url": va_url(name), "last_modified": f"{day}T14:00:00.1"}]}}
+        for name, (kind, _, day) in VA_FILES.items()}
+
+
+def test_virginia_finds_the_four_datasets_files_with_their_days():
+    gateway = Gateway(va_answers())
+    key, url = va_locate(gateway)
+    assert key == "2026-03-25"
+    assert url.split("|") == ["us-va-scc", *(f"{n}@{day}={va_url(n)}" for n, (_, _, day) in VA_FILES.items())]
+    assert not any(w in " ".join(gateway.asked) for w in ("officer", "merger", "general-partnership", "lien", "psa"))
+
+
+def test_virginia_locate_fails_loudly(capsys):
+    trusts = VA_PACKAGE.format(name="business-trusts")
+    answers = va_answers()
+    answers[trusts]["result"]["resources"].pop()
+    with pytest.raises(ValueError, match="no CSV or XLSX"):
+        va_locate(Gateway(answers))
+    with pytest.raises(ValueError, match="no result"):
+        va_locate(Gateway({**va_answers(), trusts: {"success": False}}))
+    assert [e["source"] for e in events(capsys, "layout-unexpected")] == ["us-va-scc"] * 2
+    answers = va_answers()
+    answers[trusts]["result"]["resources"][1]["url"] = "https://elsewhere.example/bt.xlsx"
     with pytest.raises(ValueError, match="unexpected place"):
-        va_locate(Gateway(files={VA_PAGE: page}))
-    with pytest.raises(ValueError, match="Home -> /Home"):
-        va_locate(Gateway(files={VA_PAGE: b'<html><a href="/Home">Home</a></html>'}))
-    assert events(capsys, "layout-unexpected")[0]["source"] == "us-va-scc"
+        va_locate(Gateway(answers))
 
 
 CORP = (b'"Corp-ID","Corp-Name","Corp-Status","Corp-Inc-Date","Corp-State-Inc","Corp-Street1","Corp-Street2",'
@@ -366,55 +379,80 @@ LLC = (b"EntityID,EntityName,Status,FormationDate,Jurisdiction,City,State,Zip\n"
        b"S1234567,BLUE RIDGE LLC,ACTIVE,20190311,VIRGINIA,ROANOKE,VA,24011\n"
        b",NO ID LLC,ACTIVE,20190311,VA,,,\n")
 LP = b"LP-ID,LP-Name,LP-Status\nL7654321,SHENANDOAH PARTNERS LP,ACTIVE\n"
-OFFICERS = b"Corp-ID,Officer-Last-Name,Officer-First-Name\n0123456,SMITH,JOHN\n"
-GP = b"GP-ID,GP-Name\nG1,JOHN SMITH AND MARY DOE\n"
 
 
-def va_zip(members):
+def workbook(rows):
+    """A workbook with shared strings; a number stays a number (as a date does in Excel)."""
+    texts, lines = [], []
+    for row in rows:
+        cells = ""
+        for i, v in enumerate(row):
+            if isinstance(v, int):
+                cells += f'<c r="{chr(65 + i)}1"><v>{v}</v></c>'
+            elif v:
+                cells += f'<c r="{chr(65 + i)}1" t="s"><v>{len(texts)}</v></c>'
+                texts.append(v)
+        lines.append(f"<row>{cells}</row>")
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
-        for name, data in members.items():
-            z.writestr(name, data)
+        z.writestr("xl/sharedStrings.xml", f"<sst {ns}>" + "".join(f"<si><t>{t}</t></si>" for t in texts) + "</sst>")
+        z.writestr("xl/worksheets/sheet1.xml", f"<worksheet {ns}><sheetData>{''.join(lines)}</sheetData></worksheet>")
     return buf.getvalue()
 
 
-def test_virginia_reads_only_the_entity_files_and_maps_them(capsys):
-    data = va_zip({"Corp.csv": CORP, "LLC.csv": LLC, "LP.csv": LP, "Officer.csv": OFFICERS, "GP.csv": GP,
-                   "Name.History.csv": b"x\n", "Reserved.Name.csv": b"y\n"})
-    rows = list(VIRGINIA.read(io.BytesIO(data)))
-    assert "SMITH" not in json.dumps(rows) and "AGENT" not in json.dumps(rows) and "HOME" not in json.dumps(rows)
-    members = events(capsys, "va-members")[0]
-    assert members["read"] == ["Corp.csv", "LLC.csv", "LP.csv"]
-    assert members["not_opened"] == ["GP.csv", "Name.History.csv", "Officer.csv", "Reserved.Name.csv"]
+BT = workbook([["BT-ID", "BT-Name", "BT-Status", "BT-Inc-Date", "BT-State-Inc", "BT-RA-Name"],
+               ["T0000001", "HARBOR TRUST", "ACTIVE", 36617, "VA", "ROBERT AGENT"], ["", "", ""]])
 
-    kept, why = mapped(VIRGINIA, rows)
+
+def va_files(**changed):
+    files = {"corporation": CORP, "llc-limited-liability-company": LLC, "limited-partnership": LP,
+             "business-trusts": BT, **changed}
+    return {va_url(name): data for name, data in files.items()}
+
+
+def test_virginia_reads_the_files_and_maps_them(capsys):
+    gateway, out = Gateway(va_answers(), va_files()), io.BytesIO()
+    written = va_fetch(gateway, va_locate(gateway)[1], out)
+    data = out.getvalue()
+    assert written == len(data) and b"AGENT" not in data and b"HOME" not in data
+    read = events(capsys, "va-read")[0]
+    assert read["rows"] == {"Corporation": 3, "Limited liability company": 2, "Limited partnership": 1,
+                            "Business trust": 1}
+    kept, why = mapped(VIRGINIA, VIRGINIA.read(io.BytesIO(data)))
     assert why == ["no entity ID or name"]
     by = {r["registrationNumber"]: r for r in kept}
     corp = by["0123456"]
     assert corp["directoryId"] == mint("US", "US-VA-SCC", "0123456") and corp["registrationAuthority"] == "US-VA-SCC"
     assert corp["legalName"] == "EXAMPLE WIDGETS, INC." and corp["legalForm"] == "Corporation"
     assert corp["legalJurisdiction"] == "US-VA" and corp["incorporationDate"] == "1998-04-01"
-    assert corp["legalStatus"] == "ACTIVE"
+    assert corp["legalStatus"] == "ACTIVE" and corp["labels"] == ["as-of:2026-03-24"]
     assert corp["legalAddress"] == {"addressLines": ["100 MAIN ST", "SUITE 2"], "city": "RICHMOND", "region": "VA",
                                     "postalCode": "23219", "country": "US"}
     foreign = by["F654321"]
-    assert foreign["legalName"] == "DÉLAWARE HOLDINGS CORP"  # a cp1252 line
+    assert foreign["legalName"] == "D\u00c9LAWARE HOLDINGS CORP"  # a cp1252 line
     assert foreign["legalJurisdiction"] == "US-DE" and "incorporationDate" not in foreign
     assert by["F777777"]["legalJurisdiction"] == "CA-ON" and "legalAddress" not in by["F777777"]
     llc = by["S1234567"]
     assert llc["legalForm"] == "Limited liability company" and llc["legalJurisdiction"] == "US-VA"
-    assert llc["incorporationDate"] == "2019-03-11"
+    assert llc["incorporationDate"] == "2019-03-11" and llc["labels"] == ["as-of:2026-03-25"]
     assert by["L7654321"]["legalForm"] == "Limited partnership" and "legalJurisdiction" not in by["L7654321"]
+    trust = by["T0000001"]  # from a workbook, its date a serial number
+    assert trust["legalForm"] == "Business trust" and trust["incorporationDate"] == "2000-04-01"
 
 
-def test_virginia_fails_loudly_with_member_and_header_names(capsys):
-    with pytest.raises(ValueError, match=r"has \['Corp.csv', 'Officer.csv'\], and no file for \['Limited liability"):
-        list(VIRGINIA.read(io.BytesIO(va_zip({"Corp.csv": CORP, "Officer.csv": OFFICERS}))))
-    bad = b"Corp-Number-X,Corp-Title\n0123456,EXAMPLE\n"
-    with pytest.raises(ValueError, match=r"Corp.csv has \['Corp-Number-X', 'Corp-Title'\]"):
-        list(VIRGINIA.read(io.BytesIO(va_zip({"Corp.csv": bad, "LLC.csv": LLC}))))
-    fixed = b"0123456EXAMPLE WIDGETS INC      ACTIVE19980401VA\n"
+def test_virginia_fails_loudly_with_header_names(capsys):
+    def fetch(data):
+        gateway = Gateway(va_answers(), va_files(corporation=data))
+        va_fetch(gateway, va_locate(gateway)[1], io.BytesIO())
+
+    with pytest.raises(ValueError, match=r"the corporation file has \['Corp-Number-X', 'Corp-Title'\]"):
+        fetch(b"Corp-Number-X,Corp-Title\n0123456,EXAMPLE\n")
+    with pytest.raises(ValueError, match=r"has \['Corp-Number-X', 'Corp-Title'\]"):
+        fetch(workbook([["Corp-Number-X", "Corp-Title"], ["0123456", "EXAMPLE"]]))
+    with pytest.raises(ValueError, match="empty sheet"):
+        fetch(workbook([]))
     with pytest.raises(ValueError, match="without a delimiter") as err:
-        list(VIRGINIA.read(io.BytesIO(va_zip({"Corp.csv": fixed, "LLC.csv": LLC}))))
+        fetch(b"0123456EXAMPLE WIDGETS INC      ACTIVE19980401VA\n")
     assert "EXAMPLE" not in str(err.value)
-    assert len(events(capsys, "layout-unexpected")) == 3
+    assert len(events(capsys, "layout-unexpected")) == 4

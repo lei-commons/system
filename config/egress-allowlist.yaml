@@ -99,10 +99,12 @@ registry_hosts:
   - data.commoncrawl.org
   # Owner chose these three sources on 2026-12-27 (Virginia SCC, Slovakia RPO, Romania ONRC), with this pull request
   # approved on /admin: Romania's trade register snapshots on data.gov.ro (ro-onrc, CKAN catalogue and files),
-  # Slovakia's RPO bulk export on its object storage (sk-rpo) and Virginia's Clerk's Information System (us-va-scc).
+  # Slovakia's RPO bulk export on its object storage (sk-rpo) and Virginia's business entities (us-va-scc):
+  # since 2026-12-28 on the Virginia Open Data Portal, the owner's choice, in place of the Clerk's Information System,
+  # whose download page serves a program only its menu.
   - data.gov.ro
   - frkqbrydxwdp.compat.objectstorage.eu-frankfurt-1.oraclecloud.com
-  - cis.scc.virginia.gov
+  - data.virginia.gov
 
 owner_key_hosts:
   # Enabled only when the owner has entered and approved a credential for the source.

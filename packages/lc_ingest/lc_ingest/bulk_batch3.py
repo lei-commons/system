@@ -331,8 +331,11 @@ def xlsx_rows(data: bytes):
     with zipfile.ZipFile(io.BytesIO(data)) as x:
         shared = []
         if "xl/sharedStrings.xml" in x.namelist():
-            for si in ET.parse(x.open("xl/sharedStrings.xml")).getroot().iter(f"{ns}si"):
-                shared.append("".join(t.text or "" for t in si.iter(f"{ns}t")))
+            with x.open("xl/sharedStrings.xml") as strings:  # streamed: a large workbook's tree is gigabytes
+                for _, si in ET.iterparse(strings):
+                    if si.tag == f"{ns}si":
+                        shared.append("".join(t.text or "" for t in si.iter(f"{ns}t")))
+                        si.clear()
         sheets = sorted(n for n in x.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n))
         if not sheets:
             raise ValueError(f"no worksheet in the workbook (it holds {x.namelist()[:10]})")
