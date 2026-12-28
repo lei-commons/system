@@ -53,7 +53,9 @@ ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 DATE_TIME = re.compile(r"(\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?")
 COMPACT_DATE = re.compile(r"(\d{4})(\d{2})(\d{2})")
 WEB = re.compile(r"https?://|www\.", re.I)
-JOINED = re.compile(r"\s*(?:;|\|| / )\s*")  # how sources join several names into one field
+# How sources join several names into one field: ";", "|", " / ", and the Spanish " Y/O " ("and/or": a Colombian
+# name listing a company's other names, 2026-12-28). Only names over 250 characters are ever split.
+JOINED = re.compile(r"\s*(?:;|\|| / )\s*|\s+Y/O\s+", re.I)
 NOT_CONTACT = ("registrationNumber", "directoryId", "lei", "industryCodes")  # numbers that may look like phones
 EXAMPLES_KEPT = 10  # per kind, for the admin pages (the check-in row shows 3)
 

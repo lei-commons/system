@@ -348,3 +348,14 @@ def test_a_lost_apostrophe_is_restored_and_other_replacement_characters_stay_ano
     assert out[1] is None
     assert kinds(s, REPAIRED) == {"name with undecodable characters (wrong encoding?)": 2}
     assert kinds(s, ANOMALOUS) == {"name with undecodable characters (wrong encoding?)": 1}
+
+
+def test_a_long_name_joined_with_y_o_is_split():
+    # A Colombian name over 250 characters listing the company's other names with "Y/O" (and/or), 2026-12-28.
+    long = "INVERSIONES PRACTICAS INVERPRAC LTDA Y/O " + "INVERPRAC INMOBILIARIA " * 12 + "LTDA"
+    s, out, _ = screen({**GOOD, "legalName": long}, {**GOOD, "directoryId": "LE2", "registrationNumber": "2",
+                                                       "legalName": "PEREZ Y/O GOMEZ ABOGADOS"})
+    assert len(long) > 250
+    assert out[0]["legalName"] == "INVERSIONES PRACTICAS INVERPRAC LTDA"
+    assert out[0]["otherNames"] == [("INVERPRAC INMOBILIARIA " * 12 + "LTDA").strip()]
+    assert out[1]["legalName"] == "PEREZ Y/O GOMEZ ABOGADOS"  # a short name is never split
