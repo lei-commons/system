@@ -1,8 +1,8 @@
 // A source's anomalies (owner, 2026-12-26: "ALL anomalies MUST BE clearly traced with reasons for fixer and me (as
 // admin) to analyze"): the summary of its private anomaly ledger (lc_ingest.anomaly_ledger), on the Trials tab and
 // on Data sources for production sources. Records found anomalous are never published; withheld fields are left
-// blank with their reason. In measure mode (config/sources.yaml volume_guard.anomalies_in_production) production
-// changes nothing: these are what would have been done. Up to 10 example lines per kind; the full ledger stays in
+// blank with their reason. A source in measure mode (config/sources.yaml volume_guard.measured_sources) changes
+// nothing in production: these are what would have been done. Up to 10 example lines per kind; the full ledger stays in
 // the bucket (anomalies/latest.jsonl).
 import { fmt, h } from "../lib.js";
 

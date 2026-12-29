@@ -267,6 +267,29 @@ def test_enforce_publishes_only_screened_records():
     assert store.json[anomaly_ledger.SUMMARY]["mode"] == "enforce"
 
 
+def test_a_newly_promoted_source_enforces_while_the_others_are_measured():
+    text = ROWS + "".join(f"{i},CO {i} LTD,GB,2001-01-01\n" for i in range(6, 12))
+    kept = {}
+    for name, enforced in (("new", {"test"}), ("old", {"another"})):
+        store, events = MemStore(), []
+        settings = GuardSettings(0.9, 0, (), 30.0, "measure", frozenset(enforced))
+        out = run_ingest(gateway=Download(text), store=store, gate=lambda: None,
+                         find=lambda g, m=None: ("k", "https://x/a.zip", "a.zip"), read=read_zipped_csv, mapper=mapper,
+                         source="test", maker="t", allowlist=AllowList.load(), log=events.append, sleep=lambda s: None,
+                         guard_settings=settings, today=TODAY)
+        assert out == "done"
+        kept[name] = (len(store.records()), [e["mode"] for e in events if e["event"] == "anomalies"])
+    assert kept == {"new": (9, ["enforce"]), "old": (11, ["measure"])}
+
+
+def test_a_published_record_that_turns_anomalous_keeps_its_last_good_version():
+    store = MemStore()
+    good = "id,name,jur,inc\n" + "".join(f"{i},CO {i} LTD,GB,2001-01-01\n" for i in range(1, 6))
+    assert ingest(store, "enforce", text=good, key="k1")[0] == "done"
+    assert ingest(store, "enforce", text=good.replace("CO 2 LTD", "X"), key="k2")[0] == "done"
+    assert store.records()["LECOZZ000000000002XX"]["legalName"] == "CO 2 LTD" and store.manifest["records"] == 5
+
+
 def test_enforce_holds_a_run_over_the_anomalous_share_and_keeps_the_last_good_data():
     store = MemStore()
     out, events = ingest(store, "enforce")  # 2 of 5 anomalous: 40% > 30%

@@ -241,9 +241,14 @@ Where the ledger is shown:
 The full ledger stays in the bucket. The admin views don't page through it yet; they show the summary and its
 examples.
 
-**Production: measure first.** `config/sources.yaml` `volume_guard.anomalies_in_production` sets how production
-runs handle anomalies. It is `measure` until the owner has studied the impact and re-confirmed (owner,
-2026-12-26). In measure mode, a production run:
+**Production: newly promoted sources enforce; the older ones are measured first.** A source promoted since
+2026-12-29 enforces from its first production run (owner: "all new ones from now onwards"), so it publishes what its
+trial would have. Nothing has to be set in the promotion PR: `config/sources.yaml` `volume_guard.measured_sources`
+lists the sources that were in production that day, and every other one enforces. The list only shrinks.
+
+For the listed sources, `volume_guard.anomalies_in_production` sets how production runs handle anomalies. It is
+`measure` until the owner has studied the impact and re-confirmed (owner, 2026-12-26). In measure mode, a production
+run:
 
 - runs every check and field fix;
 - publishes its records exactly as before;
@@ -252,7 +257,10 @@ runs handle anomalies. It is `measure` until the owner has studied the impact an
   applied";
 - never holds a run.
 
-Switching to `enforce` is a one-line config change. In enforce mode, production publishes only screened records.
+Switching them all to `enforce` is a one-line config change; removing one from `measured_sources` switches that one.
+In enforce mode, production publishes only screened records. A record already published that turns anomalous in a
+later publication keeps its last good version. Repeats are found within a shard, as described above, so the same
+name under two directory IDs can pass in production where the trial found it.
 A run whose anomalous share is over `max_anomalous_pct` is then held like a volume-guard hold: the last good data
 is kept and the check-in flags it. Runs with fewer than the guard's `minimum` records aren't judged. Trials always
 enforce, since their data is never published.

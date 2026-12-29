@@ -20,6 +20,11 @@ impact): ``measure``, the default, runs every check and field fix on production 
 as before, logs and ledgers what would have been done, and never holds a run; ``enforce`` applies them. Trials
 always enforce (their data is never published).
 
+``measured_sources`` (owner, 2026-12-29: "all new ones from now onwards"): the sources ``measure`` is for, those in
+production that day. Any other source of the registry enforces from its first production run, so a promotion needs
+no change here. Without the list, ``measure`` is for every source. ``mode_for`` says which applies to a run, by the
+source's id or the name its records are kept under (``records_as``: Brazil's job runs as br-rfb).
+
 Every setting is required and checked: a missing, unknown or out-of-range value
 raises ConfigError, so a job stops before it writes anything rather than guess.
 """
@@ -34,7 +39,8 @@ from pathlib import Path
 import yaml
 
 DEFAULT_PATH = Path(__file__).resolve().parents[3] / "config" / "sources.yaml"
-SETTINGS = {"max_fraction", "minimum", "mapping_upgrades", "max_anomalous_pct", "anomalies_in_production"}
+SETTINGS = {"max_fraction", "minimum", "mapping_upgrades", "max_anomalous_pct", "anomalies_in_production",
+            "measured_sources"}
 DEFAULT_MAX_ANOMALOUS_PCT = 30.0
 MEASURE, ENFORCE = "measure", "enforce"
 UPGRADE_FIELDS = ("source", "publish", "reason", "approved_by", "approved_on")
@@ -61,6 +67,11 @@ class GuardSettings:
     mapping_upgrades: tuple = ()
     max_anomalous_pct: float = DEFAULT_MAX_ANOMALOUS_PCT
     anomalies_in_production: str = MEASURE
+    enforced_sources: frozenset = frozenset()  # enforced whatever anomalies_in_production says
+
+    def mode_for(self, source: str) -> str:
+        """What a production run of ``source`` does with anomalies: measure or enforce."""
+        return ENFORCE if source in self.enforced_sources else self.anomalies_in_production
 
     def upgrade_for(self, source: str, publish: str) -> MappingUpgrade | None:
         """The owner-approved upgrade for exactly this source and publication, if there is one."""
@@ -122,7 +133,23 @@ def parse(data) -> GuardSettings:
     mode = section.get("anomalies_in_production", MEASURE)
     if mode not in (MEASURE, ENFORCE):
         raise ConfigError("volume_guard.anomalies_in_production: must be measure or enforce")
-    return GuardSettings(float(fraction), minimum, parsed, float(anomalous), mode)
+    return GuardSettings(float(fraction), minimum, parsed, float(anomalous), mode, _enforced(data, section, source_ids))
+
+
+def _enforced(data: dict, section: dict, source_ids: set) -> frozenset:
+    """The names of the registry's pipeline sources that aren't in ``measured_sources``; none if there is no list."""
+    if "measured_sources" not in section:
+        return frozenset()
+    measured = section["measured_sources"]
+    if not isinstance(measured, list) or not all(isinstance(s, str) for s in measured):
+        raise ConfigError("volume_guard.measured_sources: must be a list of source ids")
+    if len(set(measured)) != len(measured):
+        raise ConfigError("volume_guard.measured_sources: a source is listed twice")
+    unknown = sorted(set(measured) - source_ids)
+    if unknown:
+        raise ConfigError(f"volume_guard.measured_sources: {', '.join(unknown)}: not a source in this file")
+    others = [s for s in data["sources"] if isinstance(s, dict) and s.get("pipeline") and s.get("id") not in measured]
+    return frozenset(name for s in others for name in (s["id"], s["pipeline"].get("records_as")) if name)
 
 
 def load(path=None) -> GuardSettings:
