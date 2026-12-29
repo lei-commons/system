@@ -4,6 +4,7 @@ file and Israel's amutot and public-benefit companies. The bundles are synthetic
 import io
 import tarfile
 
+import pytest
 from lc_core.directory_id import mint
 from lc_core.status import default
 from lc_ingest.bulk_batch8 import ISRAEL_NPO, SWEDEN, se_status
@@ -173,8 +174,12 @@ def test_israel_companies_read_more_countries_and_never_guess():
     record = il_company_record(row)
     assert record["legalAddress"] == {"country": "FR"} and not record.get("legalJurisdiction")
     assert Screen(date(2026, 12, 27)).record(record) is not None
-    unknown = il_company_record({**row, "number": "560000003", "country": ""})
-    assert not unknown.get("legalAddress")  # nothing to say where it is: still anomalous, never guessed
+    # Nothing says where it is, not even an Israeli street or town: left out (owner, 2026-12-29), never guessed.
+    for gap in ({"country": ""}, {"country": "ארץ לא ידועה"}, {"country": "", "street": "הרצל", "town": "תל אביב"}):
+        with pytest.raises(Skip, match="foreign company with no readable country"):
+            il_company_record({**row, "number": "560000003", **gap})
+    israeli = il_company_record({**row, "number": "512345679", "type": "ישראלית חברה פרטית", "country": ""})
+    assert israeli["legalJurisdiction"] == "IL"  # an Israeli company without a country is kept
 
 
 def test_israel_companies_fall_back_to_the_english_name_only_when_the_hebrew_one_is_unusable():
