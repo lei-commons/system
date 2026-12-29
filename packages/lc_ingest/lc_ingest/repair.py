@@ -15,7 +15,7 @@ fixes come first; a record is anomalous only when its required fields still fail
   keep their names (the production replay of 2026-12-26 found 6,730 legal names withheld this way);
 - lost apostrophes (``fields``): a name whose apostrophe the source holds as the replacement character
   ("Tina\ufffds Restaurant", 1,917 Connecticut names) gets it back where only an apostrophe fits (before s, t, d,
-  m, ll, re, ve; O\ufffdBrien); any other replacement character still makes the name unusable;
+  m, ll, ve, "re" after they/we/you; O\ufffdBrien); any other replacement character still makes the name unusable;
 - the legal name (``record``, after any ``prepare`` hook, which may supply it): longer than 250 characters, its
   spaces are collapsed, or, if the source joined several names, it is split (the first is the legal name, the
   others go to otherNames); else the record is anomalous. Empty or a single character, without letters or with
@@ -58,7 +58,10 @@ NOT_CONTACT = ("registrationNumber", "directoryId", "lei", "industryCodes")  # n
 EXAMPLES_KEPT = 10  # per kind, for the admin pages (the check-in row shows 3)
 
 
-APOSTROPHE = re.compile(r"(?<=[A-Za-z])\ufffd(?=(?:s|t|d|m|ll|re|ve)\b)|(?<=\b[OD])\ufffd(?=[A-Z])", re.I)
+# "re" only after they, we and you: elsewhere a replacement character before "re" is a lost accented letter (the
+# French -ière, -ère: "Larivi\ufffdre" is Larivière, never Larivi're; ODBus, 2026-12-28).
+APOSTROPHE = re.compile(r"(?<=[A-Za-z])\ufffd(?=(?:s|t|d|m|ll|ve)\b)|(?:(?<=\bthey)|(?<=\bwe)|(?<=\byou))\ufffd(?=re\b)"
+                        r"|(?<=\b[OD])\ufffd(?=[A-Z])", re.I)
 
 
 def own_numbers(record: dict) -> frozenset:

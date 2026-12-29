@@ -371,3 +371,12 @@ def test_a_lost_apostrophe_is_restored_and_other_replacement_characters_stay_ano
     assert out[1] is None
     assert kinds(s, REPAIRED) == {"name with undecodable characters (wrong encoding?)": 2}
     assert kinds(s, ANOMALOUS) == {"name with undecodable characters (wrong encoding?)": 1}
+
+
+def test_a_lost_accent_before_re_is_not_taken_for_an_apostrophe():
+    # A French -ière is no contraction (a trial's other name, 2026-12-28); "re" is one only after they, we and you.
+    s, out, _ = screen({**GOOD, "otherNames": ["Larivi\ufffdre Construction (Ontario) Ltd."]},
+                       {**GOOD, "directoryId": "LE2", "registrationNumber": "2", "legalName": "They\ufffdre Here LLC"})
+    assert out[0]["otherNames"] == ["Larivi\ufffdre Construction (Ontario) Ltd."]
+    assert out[1]["legalName"] == "They're Here LLC"
+    assert kinds(s, REPAIRED) == {"name with undecodable characters (wrong encoding?)": 1}
