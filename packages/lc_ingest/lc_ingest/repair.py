@@ -18,10 +18,13 @@ fixes come first; a record is anomalous only when its required fields still fail
   m, ll, ve, "re" after they/we/you; O\ufffdBrien); any other replacement character still makes the name unusable;
 - the legal name (``record``, after any ``prepare`` hook, which may supply it): longer than 250 characters, its
   spaces are collapsed, or, if the source joined several names, it is split (the first is the legal name, the
-  others go to otherNames); else the record is anomalous. Empty or a single character, without letters or with
-  undecodable characters: anomalous. A name holding a web address is the registered name ("WWW.CRICKET.COM.AU PTY
-  LTD"): published as registered (owner, 2026-12-27: "publish web-address names"), counted ``passed: name holding
-  a web address``;
+  others go to otherNames); else it is published as registered, counted ``passed: long name as registered``, up to
+  what the directory's name index can hold (NAME_BYTES_MAX; past it the record is anomalous). A name of digits
+  ("6017991", "18-30") is published as registered too, counted ``passed: name of digits as registered`` (both:
+  owner, 2026-12-29). Empty or a single character, with neither letters nor digits ("---") or with undecodable
+  characters: anomalous. A name holding a web address is the registered name ("WWW.CRICKET.COM.AU PTY LTD"):
+  published as registered (owner, 2026-12-27: "publish web-address names"), counted ``passed: name holding a web
+  address``;
 - required fields (``record``): a usable legal name, a directory ID, and a jurisdiction or country;
 - repeats (``record``): a directory ID already written is anomalous (the first record is kept); so is a record with
   the same name, country, postcode and register number (or neither has one) as an earlier record, unless it is
@@ -96,12 +99,23 @@ def name_of(record: dict) -> str:
     return " ".join(str(record.get("legalName") or "").split())
 
 
+# The longest legal name published, in UTF-8 bytes. The directory's btree index on the whole lower-cased name
+# (lc_directory.load.INDEXES) refuses a value over about 2,700 bytes, and one such name would fail the load for every
+# record. Nothing near it is a name: it is a mapper reading the wrong column.
+NAME_BYTES_MAX = 2500
+
+
+def has_letters(name: str) -> bool:
+    return any(c.isalpha() for c in name)
+
+
 def name_kinds(name: str) -> list:
-    """What makes a legal name unusable (lc_core.trial_checks kinds); a long name is handled apart."""
+    """What makes a legal name unusable (lc_core.trial_checks kinds); a long name is handled apart. A name of digits
+    is the registered name; one with neither letters nor digits is a placeholder."""
     found = []
     if len(name) < 2:
         found.append("name shorter than 2 characters")
-    if name and not any(c.isalpha() for c in name):
+    if name and not any(c.isalpha() or c.isdigit() for c in name):
         found.append("name without letters")
     if "\ufffd" in name:
         found.append("name with undecodable characters (wrong encoding?)")
@@ -109,7 +123,13 @@ def name_kinds(name: str) -> list:
 
 
 def usable_name(name: str) -> bool:
-    return not name_kinds(name) and len(name) <= 250
+    """A name good enough to be chosen over another (the first of several joined names, a register's second name
+    column): with letters and of ordinary length. Stricter than what is published as registered."""
+    return not name_kinds(name) and has_letters(name) and len(name) <= 250
+
+
+def indexable(name: str) -> bool:
+    return max(len(name.encode("utf-8")), len(name.lower().encode("utf-8"))) <= NAME_BYTES_MAX
 
 
 def _read_date(value):
@@ -276,8 +296,12 @@ class Screen:
                     record["legalName"], name = parts[0], parts[0]
                     if others:
                         record["otherNames"] = list(dict.fromkeys(others))
+                elif indexable(name):
+                    if raw != name:
+                        self._trace(record, LONG_NAME, "legalName", REPAIRED, "spaces collapsed", raw)
+                        record["legalName"] = name
                 else:
-                    reasons.append((LONG_NAME, "legalName", "no fix shortened it", name))
+                    reasons.append((LONG_NAME, "legalName", f"over {NAME_BYTES_MAX} bytes, more than the directory can index", name))
         if "legalName" in record or not reasons:
             for kind in name_kinds(name):
                 reasons.append((kind, "legalName", "the legal name is required", name))
@@ -289,6 +313,10 @@ class Screen:
             reasons = self._repeats(record, name)
         if not reasons and WEB.search(name):
             self._trace(record, "name holding a web address", "legalName", PASSED, "name holding a web address")
+        if not reasons and len(name) > 250:
+            self._trace(record, LONG_NAME, "legalName", PASSED, "long name as registered")
+        if not reasons and not has_letters(name):
+            self._trace(record, "name without letters", "legalName", PASSED, "name of digits as registered")
         if reasons:
             for kind, field, rule, value in reasons:
                 self._trace(record, kind, field, ANOMALOUS, rule, value)

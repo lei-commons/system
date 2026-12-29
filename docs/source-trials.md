@@ -202,9 +202,12 @@ What each detector does:
   published.
 - **Long legal names.** A legal name longer than 250 characters has its spaces collapsed. If the source joined
   several names into it, it is split: the first stays the legal name and the others become other names. If
-  neither works, the record is anomalous.
-- **Unusable legal names.** A legal name that is empty or one character long, has no letters, has undecodable
-  characters or holds a web address makes the record anomalous.
+  neither works, it is published as registered (owner, 2026-12-29), counted as `passed: long name as registered`.
+  Only a name over 2,500 bytes makes the record anomalous: the directory can't index it.
+- **Unusual legal names.** A name made of digits ("6017991") or holding a web address is the registered name. It is
+  published as registered (owner, 2026-12-29 and 2026-12-27) and counted as passed.
+- **Unusable legal names.** A legal name that is empty or one character long, has neither letters nor digits
+  ("---"), or has undecodable characters makes the record anomalous.
 - **Required fields.** A record needs a usable legal name, a directory ID, and a jurisdiction or a country. A
   record missing any of them is anomalous, including one whose name was withheld as contact-like.
 - **Repeats.** The first record with a directory ID is kept; a later one is anomalous. A record is also anomalous

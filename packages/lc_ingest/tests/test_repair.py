@@ -15,7 +15,7 @@ from lc_core.trial_checks import (ANOMALOUS, CONTACT, EXAMPLE_KINDS, KINDS, PASS
                                   REQUIRED, SAME_NAME, WITHHELD)
 from lc_ingest import anomaly_ledger, repair
 from lc_ingest.quality import Quality
-from lc_ingest.repair import Screen
+from lc_ingest.repair import Screen, usable_name
 from lc_ingest.runner import run_ingest
 from lc_ingest.store import decode_records
 
@@ -65,21 +65,40 @@ def test_contact_like_values_are_withheld_and_never_traced():
     assert "mail.example" not in text and "7946" not in text  # never a contact-like value, anywhere
 
 
-def test_a_long_name_is_fixed_first_and_anomalous_only_when_no_fix_works():
+def test_a_long_name_is_fixed_first_then_published_as_registered_unless_it_cant_be_indexed():
     spaced = "ACME " + " " * 300 + "LTD"
     joined = "ACME HOLDINGS LIMITED; " + "; ".join(f"TRADING NAME {i}" for i in range(30))
     s, out, _ = screen({**GOOD, "legalName": spaced},
                        {**GOOD, "directoryId": "LE2", "registrationNumber": "2", "legalName": joined},
-                       {**GOOD, "directoryId": "LE3", "registrationNumber": "3", "legalName": "X" * 300})
+                       {**GOOD, "directoryId": "LE3", "registrationNumber": "3", "legalName": "X" * 300},
+                       {**GOOD, "directoryId": "LE4", "registrationNumber": "4", "legalName": "Y" * 300 + "   Z"},
+                       {**GOOD, "directoryId": "LE5", "registrationNumber": "5", "legalName": "Ж" * 1250},
+                       {**GOOD, "directoryId": "LE6", "registrationNumber": "6", "legalName": "Ж" * 1251})
     assert out[0]["legalName"] == "ACME LTD"
     assert out[1]["legalName"] == "ACME HOLDINGS LIMITED" and "TRADING NAME 29" in out[1]["otherNames"]
-    assert out[2] is None
-    assert kinds(s, REPAIRED) == {"name longer than 250 characters": 2}
+    assert out[2]["legalName"] == "X" * 300 and out[3]["legalName"] == "Y" * 300 + " Z"
+    assert out[4]["legalName"] == "Ж" * 1250 and out[5] is None  # 2,500 bytes is indexed, 2,502 isn't
+    assert kinds(s, REPAIRED) == {"name longer than 250 characters": 3}
     assert kinds(s, ANOMALOUS) == {"name longer than 250 characters": 1}
+    assert s.summary()["passed"] == {"long name as registered": 3}
+
+
+def test_a_name_of_digits_is_published_as_registered_but_a_placeholder_is_not():
+    s, out, traces = screen(*({**GOOD, "directoryId": f"LE{i}", "registrationNumber": str(i), "legalName": name}
+                              for i, name in enumerate(("6017991", "18-30", "856731-0", "---", "..", "0"))))
+    assert [r and r["legalName"] for r in out] == ["6017991", "18-30", "856731-0", None, None, None]
+    assert s.summary()["passed"] == {"name of digits as registered": 3}
+    assert kinds(s, ANOMALOUS) == {"name without letters": 2, "name shorter than 2 characters": 1}
+    assert not usable_name("6017991") and not usable_name("X" * 251)  # a better name is still preferred over these
+
+
+def test_a_phone_number_is_never_published_as_a_name_of_digits():
+    s, out, _ = screen({**GOOD, "legalName": "020 7946 0000"})
+    assert out == [None] and s.summary()["passed"] == {}
 
 
 @pytest.mark.parametrize("name,kind", [("", "name shorter than 2 characters"), ("X", "name shorter than 2 characters"),
-                                       ("1234", "name without letters"), ("BAD � CO", "name with undecodable characters (wrong encoding?)")])
+                                       ("--", "name without letters"), ("BAD � CO", "name with undecodable characters (wrong encoding?)")])
 def test_an_unusable_name_makes_the_record_anomalous(name, kind):
     s, out, traces = screen({**GOOD, "legalName": name})
     assert out == [None] and kind in kinds(s, ANOMALOUS) and s.anomalous == 1
@@ -113,10 +132,10 @@ def test_every_kind_can_be_produced_and_has_a_reason_and_examples_follow_the_val
     s, _, traces = screen(
         {**GOOD, "website": "a@b.org"}, {**GOOD, "directoryId": "LE1"},
         {**GOOD, "directoryId": "LE2"}, {**GOOD, "directoryId": "LE3", "registrationNumber": "3", "legalName": ""},
-        {**GOOD, "directoryId": "LE4", "registrationNumber": "4", "legalName": "12"},
+        {**GOOD, "directoryId": "LE4", "registrationNumber": "4", "legalName": "--"},
         {**GOOD, "directoryId": "LE5", "registrationNumber": "5", "legalName": "B�D"},
         {**GOOD, "directoryId": "LE6", "registrationNumber": "6", "legalName": "www.x.org CO"},
-        {**GOOD, "directoryId": "LE7", "registrationNumber": "7", "legalName": "Y" * 300},
+        {**GOOD, "directoryId": "LE7", "registrationNumber": "7", "legalName": "Y" * 3000},
         {**GOOD, "directoryId": "LE8", "registrationNumber": "8", "legalJurisdiction": None, "legalAddress": {}},
         {**GOOD, "directoryId": "LE9", "registrationNumber": "9", "incorporationDate": "x", "dissolutionDate": "y"},
         {**GOOD, "directoryId": "LE10", "registrationNumber": "10", "incorporationDate": "2999-01-01", "dissolutionDate": "2999-01-01"},
@@ -134,7 +153,7 @@ def test_every_kind_can_be_produced_and_has_a_reason_and_examples_follow_the_val
 def test_quality_counts_kinds_before_the_fix_and_reports_the_actions():
     q = Quality("x", today=TODAY)
     for r in (GOOD, {**GOOD, "directoryId": "LE2", "registrationNumber": "2", "incorporationDate": "2999-01-01"},
-              {**GOOD, "directoryId": "LE3", "registrationNumber": "3", "legalName": "1"}):
+              {**GOOD, "directoryId": "LE3", "registrationNumber": "3", "legalName": "-"}):
         q.add(r)
     out = q.summary()
     assert out["anomalies"] == {"incorporationDate in the future": 1, "name shorter than 2 characters": 1,
@@ -143,7 +162,7 @@ def test_quality_counts_kinds_before_the_fix_and_reports_the_actions():
     assert out["anomalousRecords"] == 1 and out["anomalousPct"] == 33.333
     assert out["withheldFields"] == {"incorporationDate": 1}
     assert out["examples"]["name without letters"][0] == {"directoryId": "LE3", "registrationNumber": "3", "field": "legalName",
-                                                          "action": ANOMALOUS, "rule": "the legal name is required", "value": "1"}
+                                                          "action": ANOMALOUS, "rule": "the legal name is required", "value": "-"}
 
 
 # ---- the runner: every production writer goes through it ------------------------------------------------------
@@ -186,7 +205,7 @@ class MemStore:
         return {k: v for shard in self.shards.values() for k, v in shard.items()}
 
 
-ROWS = ("id,name,jur,inc\n1,ACME LTD,GB,2001-01-01\n2,1234,GB,2001-01-01\n3,BETA LTD,GB,2999-01-01\n"
+ROWS = ("id,name,jur,inc\n1,ACME LTD,GB,2001-01-01\n2,----,GB,2001-01-01\n3,BETA LTD,GB,2999-01-01\n"
         "4,GAMMA LTD,,2001-01-01\n5,DELTA LTD,GB,20010203\n")
 
 
@@ -305,7 +324,7 @@ def test_the_ledger_carries_first_days_and_drops_kinds_that_went():
     ingest(store, "measure", key="k1")
     store.json[anomaly_ledger.SUMMARY]["kinds"]["name without letters"]["firstSeen"] = "2026-12-20"
     store.files[anomaly_ledger.LINES] = store.files[anomaly_ledger.LINES].replace('"firstSeen": "2026-12-26"', '"firstSeen": "2026-12-20"')
-    _, events = ingest(store, "measure", key="k2", text="id,name,jur,inc\n2,1234,GB,2001-01-01\n7,NEW CO,GB,2999-01-01\n"
+    _, events = ingest(store, "measure", key="k2", text="id,name,jur,inc\n2,----,GB,2001-01-01\n7,NEW CO,GB,2999-01-01\n"
                        "8,PLACELESS,,2001-01-01\n9,X,GB,2001-01-01\n", today=date(2026, 12, 27))
     summary = store.json[anomaly_ledger.SUMMARY]
     assert summary["kinds"]["name without letters"]["firstSeen"] == "2026-12-20"  # carried while it keeps showing
@@ -322,7 +341,7 @@ def test_the_ledger_carries_first_days_and_drops_kinds_that_went():
 def test_a_source_read_in_several_files_a_day_keeps_every_file_s_lines():
     store = MemStore()
     ingest(store, "measure", key="part-1")
-    ingest(store, "measure", key="part-2", text="id,name,jur,inc\n12,1234,GB,2001-01-01\n")
+    ingest(store, "measure", key="part-2", text="id,name,jur,inc\n12,----,GB,2001-01-01\n")
     summary = store.json[anomaly_ledger.SUMMARY]
     assert sorted(summary["runs"]) == ["part-1", "part-2"] and summary["records"] == 6
     assert summary["kinds"]["name without letters"]["count"] == 2 and summary["anomalousRecords"] == 3

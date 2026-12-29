@@ -302,7 +302,7 @@ def test_quality_flags_implausible_data():
 
     q = Quality("x", today=date(2026, 11, 22))
     base = {"directoryId": "LE1", "legalName": "GOOD CO", "registrationNumber": "123", "legalAddress": {"country": "US"}}
-    for record in (base, {**base, "directoryId": "LE1"}, {**base, "directoryId": "LE2", "legalName": "1234"},
+    for record in (base, {**base, "directoryId": "LE1"}, {**base, "directoryId": "LE2", "legalName": "----"},
                    {**base, "directoryId": "LE3", "legalName": "X", "incorporationDate": "2030-01-01"},
                    {**base, "directoryId": "LE4", "legalName": "OLD", "incorporationDate": "1999-01-01",
                     "dissolutionDate": "1990-01-01"},
