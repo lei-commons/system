@@ -508,6 +508,8 @@ def test_virginia_keeps_one_row_per_number_in_a_dataset_and_counts_numbers_in_tw
     assert len(seen) == 1 and seen[0]["rows"] == 4
     assert seen[0]["numbersInAnotherDataset"] == {"Corporation / Limited partnership": 1}
     assert seen[0]["stateShapes"] == {"(empty)": 2, "AA": 1, "AAAAAAAA": 1}  # shapes only, never values
+    assert seen[0]["numberShapes"] == {"Corporation: 99999999": 2, "Limited partnership: 99999999": 1,
+                                       "Limited liability company: A9999999": 1}
     assert "RICHMOND" not in json.dumps(seen) and "00347815" not in json.dumps(seen)
     # a second read counts afresh
     mapped(VIRGINIA, VIRGINIA.read(jsonl(rows[:1])))
@@ -519,3 +521,52 @@ def test_virginia_a_tie_goes_to_the_later_row():
     later = {"id": "0000001", "name": "LATER NAME INC", "place": "VA", "_kind": "Corporation"}
     kept, _ = mapped(VIRGINIA, VIRGINIA.read(jsonl([first, later])))
     assert [r["legalName"] for r in kept] == ["LATER NAME INC"]
+
+
+def workbook_sheets(sheets):
+    """A workbook of several sheets of inline strings, in order."""
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n, rows in enumerate(sheets, 1):
+            lines = "".join("<row>" + "".join(f'<c r="{chr(65 + i)}1" t="inlineStr"><is><t>{v}</t></is></c>'
+                                              for i, v in enumerate(row) if v) + "</row>" for row in rows)
+            z.writestr(f"xl/worksheets/sheet{n}.xml", f"<worksheet {ns}><sheetData>{lines}</sheetData></worksheet>")
+    return buf.getvalue()
+
+
+HEAD = ["LLC-ID", "LLC-Name", "LLC-Status", "LLC-State-Inc"]
+
+
+def llc(n):
+    return [f"S{n:07d}", f"COMPANY {n} LLC", "ACTIVE", "VA"]
+
+
+def test_virginia_reads_a_table_that_goes_on_in_further_sheets(capsys, monkeypatch):
+    # The first trial read 1,048,570 LLCs: a worksheet's row limit. A larger table goes on in another sheet.
+    monkeypatch.setattr(bulk_batch13, "XLSX_MAX_ROWS", 3)
+    book = workbook_sheets([
+        [HEAD, llc(1), llc(2)],              # full: header and two rows
+        [HEAD, llc(3), llc(4)],              # the header again (skipped), full again
+        [llc(5)],                            # no header, after a full sheet: the table goes on
+        [["Notes"], ["Data as of March"]],   # not full before it, no header: left out
+    ])
+    gateway, out = Gateway(va_answers(), va_files(**{"llc-limited-liability-company": book})), io.BytesIO()
+    va_fetch(gateway, va_locate(gateway)[1], out)
+    read = events(capsys, "va-read")[0]
+    assert read["rows"]["Limited liability company"] == 5
+    assert read["sheets"]["Limited liability company"] == {"read": 3, "full": 2, "left out": 1, "last sheet full": 0}
+    assert read["atRowLimit"] == []
+    kept, _ = mapped(VIRGINIA, VIRGINIA.read(io.BytesIO(out.getvalue())))
+    assert sorted(r["registrationNumber"] for r in kept if r["legalForm"] == "Limited liability company") == [
+        f"S{n:07d}" for n in range(1, 6)]
+
+
+def test_virginia_says_when_a_workbook_ends_on_a_full_sheet(capsys, monkeypatch):
+    monkeypatch.setattr(bulk_batch13, "XLSX_MAX_ROWS", 3)
+    book = workbook_sheets([[HEAD, llc(1), llc(2)]])  # full, and nothing after it: probably cut short
+    gateway, out = Gateway(va_answers(), va_files(**{"llc-limited-liability-company": book})), io.BytesIO()
+    va_fetch(gateway, va_locate(gateway)[1], out)
+    read = events(capsys, "va-read")[0]
+    assert read["atRowLimit"] == ["Limited liability company"]
+    assert read["sheets"]["Limited liability company"]["last sheet full"] == 1

@@ -58,7 +58,7 @@ from lc_core.directory_id import mint
 from lc_core.fetch import FetchError
 
 from .bulk import Profile, _clean, _unquote
-from .bulk_batch3 import _address, _dmy, xlsx_rows
+from .bulk_batch3 import XLSX_MAX_ROWS, _address, _dmy, xlsx_rows, xlsx_sheet_count
 from .bulk_batch10 import _event, _settings
 from .gleif import Skip
 from .socrata import us_address, us_jurisdiction
@@ -866,8 +866,14 @@ def va_locate(gateway):
     return max(days), "|".join(["us-va-scc", *files])
 
 
-def _va_rows(path: str, what: str):
-    """Rows of one downloaded file (CSV, or an XLSX's first sheet) as {field: value}, only VA_FIELDS' columns."""
+def _va_rows(path: str, what: str, sheets: Counter | None = None):
+    """Rows of one downloaded file (CSV, or an XLSX's sheets) as {field: value}, only VA_FIELDS' columns.
+
+    A worksheet holds at most XLSX_MAX_ROWS rows, so a larger table goes on in the next sheet (the first trial read
+    1,048,570 LLCs from the first sheet alone, 2026-12-29). A later sheet is read when it starts with the first sheet's
+    header (which is skipped), or, with no header, when the sheet before it was full. Any other sheet (notes, a
+    legend) is left out. ``sheets`` counts the sheets read, the sheets left out and the full sheets."""
+    sheets = sheets if sheets is not None else Counter()
     with open(path, "rb") as f:
         head = f.read(4)
         f.seek(0)
@@ -876,22 +882,47 @@ def _va_rows(path: str, what: str):
             return
         data = f.read()
     rows = xlsx_rows(data)
-    del data
     header = next(rows, None)
     if not header:
         raise _layout("us-va-scc", what, "header row", "<an empty sheet>")
     index = VA_FIELDS.resolve(header, what, "us-va-scc")
-    for values in rows:
-        if not any(_clean(v) for v in values):
+    wanted = [_clean(v) for v in header]
+    used = [1]  # rows of the sheet being read, its header included
+
+    def values_of(rows):
+        for values in rows:
+            used[0] += 1
+            if any(_clean(v) for v in values):
+                yield {f: _clean(values[i]) if i < len(values) else "" for f, i in index.items()}
+
+    yield from values_of(rows)
+    sheets["read"] += 1
+    for n in range(1, xlsx_sheet_count(data)):
+        full = used[0] >= XLSX_MAX_ROWS
+        sheets["full"] += full
+        rows = xlsx_rows(data, n)
+        first = next(rows, None)
+        if first is not None and [_clean(v) for v in first] == wanted:
+            used[0] = 1  # its header: skipped
+        elif first is not None and full:
+            used[0] = 0
+            yield from values_of([first])  # no header: the full sheet's table goes on
+        else:
+            sheets["left out"] += 1
+            used[0] = 0
             continue
-        yield {f: _clean(values[i]) if i < len(values) else "" for f, i in index.items()}
+        yield from values_of(rows)
+        sheets["read"] += 1
+    sheets["full"] += used[0] >= XLSX_MAX_ROWS
+    sheets["last sheet full"] = int(used[0] >= XLSX_MAX_ROWS)  # nothing after it: probably cut at the row limit
+    del data
 
 
 def va_fetch(gateway, url: str, out) -> int:
     """Download each dataset's file in turn (one at a time: the disk is memory), and write one JSON line per entity
     with only VA_FIELDS' columns, its kind and its file's day. Counts go in a ``va-read`` event."""
     _, *files = url.split("|")
-    counts, days = Counter(), {}
+    counts, days, sheets = Counter(), {}, {}
     out.write(b"\n")  # never an empty file (the run's file check refuses one)
     written = 1
     with tempfile.TemporaryDirectory(prefix="us-va-scc-") as work:
@@ -903,11 +934,15 @@ def va_fetch(gateway, url: str, out) -> int:
             path = f"{work}/{name}"
             with open(path, "wb") as f:
                 gateway.download(target, f)
-            for row in _va_rows(path, f"the {name} file"):
+            sheets[kind] = Counter()
+            for row in _va_rows(path, f"the {name} file", sheets[kind]):
                 written += out.write(_line({**{k: v for k, v in row.items() if v}, "_kind": kind, "_asof": day}))
                 counts[kind] += 1
             os.remove(path)
-    _event({"event": "va-read", "source": "us-va-scc", "as_of": days, "rows": dict(counts)})
+    # A workbook whose last sheet read is full was probably cut at the row limit: its entities past it are missing.
+    _event({"event": "va-read", "source": "us-va-scc", "as_of": days, "rows": dict(counts),
+            "sheets": {k: dict(v) for k, v in sheets.items() if v},
+            "atRowLimit": sorted(k for k, v in sheets.items() if v.get("last sheet full"))})
     return written
 
 
@@ -957,10 +992,11 @@ def _va_shape(value) -> str:
 
 class _VaRepeats:
     """Counts, in the reader's first pass, the numbers found in more than one dataset (a different entity, or one
-    entity in two files?) and the shapes of the address's state column; written as a ``va-repeats`` event."""
+    entity in two files?), the shapes of the address's state column and each dataset's number shapes (the first
+    trial's main shape was 55%); written as a ``va-repeats`` event."""
 
     def __init__(self):
-        self.kind_of, self.across, self.states, self.rows = {}, Counter(), Counter(), 0
+        self.kind_of, self.across, self.states, self.shapes, self.rows = {}, Counter(), Counter(), Counter(), 0
 
     def __call__(self, row: dict):
         self.rows += 1
@@ -971,11 +1007,12 @@ class _VaRepeats:
                 self.across[f"{first} / {kind}"] += 1
         if kind:
             self.states[_va_shape(row.get("state"))] += 1
+            self.shapes[f"{kind}: {_va_shape(number)}"] += 1
 
     def report(self):
         _event({"event": "va-repeats", "source": "us-va-scc", "rows": self.rows,
                 "numbersInAnotherDataset": dict(self.across.most_common(12)),
-                "stateShapes": dict(self.states.most_common(8))})
+                "stateShapes": dict(self.states.most_common(8)), "numberShapes": dict(self.shapes.most_common(12))})
         self.__init__()  # a fresh count for the next read (a download tried again)
 
 
