@@ -16,7 +16,8 @@ column never written), and read here from the bundle the copy workflow puts in i
   number, names, type, status, incorporation date and registered address. Minted under IL-ICA too: a public-benefit
   company is in both files under one corporation number, so it is one entity. il-ica comes first in the registry,
   so in the snapshot merge the Registrar of Companies' record keeps every field and il-ica-npo only fills gaps. A
-  foreign company's date is its registration in Israel, not its incorporation.
+  foreign company's date is its registration in Israel, not its incorporation. A foreign company whose country the
+  file doesn't give has no place at all, and is left out (owner, 2026-12-29).
 """
 
 from __future__ import annotations
@@ -196,6 +197,10 @@ def il_company_record(row: dict) -> dict:
     street = " ".join(x for x in (_clean(row.get("street")), _clean(row.get("house_number"))) if x)
     town = _clean(row.get("town"))
     country = il_country(row.get("country"))
+    # Skipped here, not only by the screen: in measure mode production publishes what the screen would leave out
+    # (config/sources.yaml volume_guard.anomalies_in_production).
+    if foreign and not country:
+        raise Skip("foreign company with no readable country")
     return {
         "directoryId": mint("IL", "IL-ICA", number),
         "legalName": name,
