@@ -456,3 +456,66 @@ def test_virginia_fails_loudly_with_header_names(capsys):
         fetch(b"0123456EXAMPLE WIDGETS INC      ACTIVE19980401VA\n")
     assert "EXAMPLE" not in str(err.value)
     assert len(events(capsys, "layout-unexpected")) == 4
+
+
+def jsonl(rows) -> io.BytesIO:
+    return io.BytesIO(b"\n" + b"".join((json.dumps(r, ensure_ascii=False) + "\n").encode("utf-8") for r in rows))
+
+
+def test_slovakia_keeps_one_entry_per_ico_the_current_one():
+    # The first trial (2026-12-27) found about 1,400 IČOs with more than one entry; the screen kept the first, which
+    # could be an ended one while a current one followed.
+    ended = sk_entity("12345678", "Stará s.r.o.", terminated="2015-01-01")
+    current = sk_entity("12345678", "Nová s.r.o.")
+    other = sk_entity("23456789", "Iná s.r.o.")
+    kept, why = mapped(SLOVAKIA, SLOVAKIA.read(jsonl([ended, current, other])))
+    assert [r["legalName"] for r in kept] == ["Nová s.r.o.", "Iná s.r.o."]
+    assert why == ["another entry of the same IČO is kept (a current one, else the latest)"]
+    # order doesn't matter: the current entry wins wherever it is
+    kept, _ = mapped(SLOVAKIA, SLOVAKIA.read(jsonl([current, ended])))
+    assert [r["legalStatus"] for r in kept] == ["Registrovaný"]
+
+
+def test_slovakia_prefers_an_entry_it_can_map_then_the_latest_established():
+    unreviewed = sk_entity("12345678", "Neznáma", "999", "Ostatné")
+    sro = sk_entity("12345678", "Príklad s.r.o.")
+    kept, why = mapped(SLOVAKIA, SLOVAKIA.read(jsonl([sro, unreviewed])))
+    assert [r["legalName"] for r in kept] == ["Príklad s.r.o."] and len(why) == 1
+    older, newer = sk_entity("12345678", "Prvá s.r.o."), sk_entity("12345678", "Druhá s.r.o.")
+    newer["establishment"] = "2011-05-05"
+    kept, _ = mapped(SLOVAKIA, SLOVAKIA.read(jsonl([newer, older])))
+    assert [r["legalName"] for r in kept] == ["Druhá s.r.o."]
+    # an entry without an IČO passes through to the mapper, which says why it skips it
+    kept, why = mapped(SLOVAKIA, SLOVAKIA.read(jsonl([sk_entity("", "Bez IČO s.r.o.")])))
+    assert kept == [] and why == ["no IČO"]
+
+
+def test_virginia_keeps_one_row_per_number_in_a_dataset_and_counts_numbers_in_two(capsys):
+    # The first trial (2026-12-29): 22,418 records repeated a number already read.
+    rows = [
+        {"id": "00347815", "name": "SPARSE CORP", "_kind": "Corporation", "_asof": "2024-12-02"},
+        {"id": "00347815", "name": "FULL CORP", "status": "ACTIVE", "place": "VA", "city": "RICHMOND",
+         "state": "VA", "_kind": "Corporation", "_asof": "2024-12-02"},
+        {"id": "00347815", "name": "FULL CORP", "status": "ACTIVE", "place": "VA", "city": "RICHMOND",
+         "state": "Virginia", "_kind": "Limited partnership", "_asof": "2024-12-02"},
+        {"id": "S1234567", "name": "BLUE RIDGE LLC", "place": "VA", "_kind": "Limited liability company"},
+    ]
+    kept, why = mapped(VIRGINIA, VIRGINIA.read(jsonl(rows)))
+    assert [(r["legalName"], r["legalForm"]) for r in kept] == [
+        ("FULL CORP", "Corporation"), ("FULL CORP", "Limited partnership"), ("BLUE RIDGE LLC", "Limited liability company")]
+    assert why == ["another row of the same entity in its dataset is kept (the fullest, else the latest)"]
+    seen = events(capsys, "va-repeats")
+    assert len(seen) == 1 and seen[0]["rows"] == 4
+    assert seen[0]["numbersInAnotherDataset"] == {"Corporation / Limited partnership": 1}
+    assert seen[0]["stateShapes"] == {"(empty)": 2, "AA": 1, "AAAAAAAA": 1}  # shapes only, never values
+    assert "RICHMOND" not in json.dumps(seen) and "00347815" not in json.dumps(seen)
+    # a second read counts afresh
+    mapped(VIRGINIA, VIRGINIA.read(jsonl(rows[:1])))
+    assert events(capsys, "va-repeats")[0]["rows"] == 1
+
+
+def test_virginia_a_tie_goes_to_the_later_row():
+    first = {"id": "0000001", "name": "FIRST NAME INC", "place": "VA", "_kind": "Corporation"}
+    later = {"id": "0000001", "name": "LATER NAME INC", "place": "VA", "_kind": "Corporation"}
+    kept, _ = mapped(VIRGINIA, VIRGINIA.read(jsonl([first, later])))
+    assert [r["legalName"] for r in kept] == ["LATER NAME INC"]

@@ -22,7 +22,9 @@ like data rather than a header (a file without one) is described, never shown: i
   read to the fields kept (``SK_KEEP``): statutory bodies, stakeholders and every other person-bearing field are
   never written. Sole traders and other natural persons (legal forms 101-108, or a form naming a natural person,
   farmer or liberal profession) are dropped there, as is an entity without a legal form. Minted under SK-RPO with the
-  IČO (8 digits). The bucket's name is not confirmed: pipeline.api.bucket overrides the default.
+  IČO (8 digits). The bucket's name is not confirmed: pipeline.api.bucket overrides the default. The snapshot holds
+  more than one entry for some IČOs: one is kept by rule (``sk_rank``: one the mapper takes, then a current one, then
+  the latest established), and the others are skipped with that reason, rather than the screen keeping the first.
 - United States, Virginia (State Corporation Commission, public records, no licence stated): the business entity
   datasets the SCC publishes on the Virginia Open Data Portal (data.virginia.gov), found through its catalogue: the
   corporation, LLC, limited partnership and business trust files, CSV or XLSX. The officers, mergers, amendments, liens,
@@ -30,7 +32,9 @@ like data rather than a header (a file without one) is described, never shown: i
   name, with or without the file's own prefix (Corp-ID, LLC-Name); registered agents' columns (RA-...) never match.
   The files are refreshed now and then (last in March 2026), so each record has an as-of label with its file's date.
   Minted under US-VA-SCC; legalJurisdiction US-VA for a Virginia entity, else the state or country it was formed in
-  (and then no incorporation date: the file's date is when it registered in Virginia).
+  (and then no incorporation date: the file's date is when it registered in Virginia). A number on several rows of
+  one dataset is one entity: the fullest row is kept (``va_rank``) and the rest skipped with that reason. A number
+  found in two datasets is kept in both and counted (``va-repeats``), with the shapes of the address's state column.
 """
 
 from __future__ import annotations
@@ -173,6 +177,48 @@ def _jsonl_read(binary_file):
     for line in binary_file:
         if line.strip():
             yield json.loads(line)
+
+
+OLDER = "_older"  # set by ``_best_read`` on every entry but the one kept for its key; the mapper skips it
+
+
+def _best_read(key_of, rank_of, observe=None):
+    """A JSON-lines reader that keeps one entry per key: two passes over the (seekable) file. The first finds, for
+    each key, the entry ``rank_of`` ranks highest (a later entry wins a tie, being the newer); the second yields every
+    entry, the others marked ``OLDER`` so the mapper skips them with its reason, counted as a skip rather than left
+    to the screen as a repeated ID. An entry without a key (``key_of`` gives a false value) is yielded as it is.
+    ``observe(row)``, if given, sees each entry in the first pass (for counts). Memory: one small entry per key."""
+    def read(binary_file):
+        best = {}
+        for n, line in enumerate(binary_file):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if observe is not None:
+                observe(row)
+            key = key_of(row)
+            if key:
+                rank = (rank_of(row), n)
+                if key not in best or rank >= best[key][0]:
+                    best[key] = (rank, n)
+        binary_file.seek(0)
+        for n, line in enumerate(binary_file):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            key = key_of(row)
+            if key and best[key][1] != n:
+                row[OLDER] = True
+            yield row
+    return read
+
+
+def _maps(mapper, row) -> bool:
+    try:
+        mapper(row)
+        return True
+    except Skip:
+        return False
 
 
 def _line(row: dict) -> bytes:
@@ -710,7 +756,15 @@ def _sk_date(value) -> str | None:
     return _dmy(text)
 
 
+def sk_rank(entity: dict) -> tuple:
+    """Which of an IČO's entries to keep (the snapshot holds more than one for some IČOs, 2026-12-27: about 1,400):
+    one the mapper takes, then a current one (no termination), then the latest established."""
+    return (_maps(sk_record, entity), not _sk_date(entity.get("termination")), _sk_date(entity.get("establishment")) or "")
+
+
 def sk_record(entity: dict) -> dict:
+    if entity.get(OLDER):
+        raise Skip("another entry of the same IČO is kept (a current one, else the latest)")
     code, word = sk_form(entity)
     if not code and not word:
         raise Skip("no legal form")
@@ -744,7 +798,8 @@ def sk_record(entity: dict) -> dict:
 
 SLOVAKIA = Profile(
     source="sk-rpo", job="ingest-sk", store="sk-rpo", filename="sk-rpo", extension=".jsonl", file_url="",
-    guard_names=True, ra="SK-RPO", read=_jsonl_read, mapper=sk_record, locate=sk_locate, fetch=sk_fetch)
+    guard_names=True, ra="SK-RPO", read=_best_read(_sk_ico, sk_rank), mapper=sk_record, locate=sk_locate,
+    fetch=sk_fetch)
 
 
 # ---- United States, Virginia: SCC business entities on the Virginia Open Data Portal ----
@@ -879,8 +934,69 @@ def va_jurisdiction(place: str) -> str | None:
     return us_jurisdiction(place) if place else None
 
 
+def _va_number(row: dict) -> str:
+    return _clean(row.get("id")).upper()
+
+
+def _va_key(row: dict) -> tuple | None:
+    """An entity's key within its dataset: the same number on several rows of one file is one entity."""
+    number = _va_number(row)
+    return (row.get("_kind") or "", number) if number else None
+
+
+def va_rank(row: dict) -> tuple:
+    """Which of a number's rows in one dataset to keep (the first trial, 2026-12-29: 22,418 repeated numbers): one the
+    mapper takes, then the fullest; a tie goes to the later row."""
+    return (_maps(va_record, row), sum(1 for k, v in row.items() if not k.startswith("_") and _clean(v)))
+
+
+def _va_shape(value) -> str:
+    """A value's shape (digits as 9, letters as A, cut to 12), never the value: for the read's counts."""
+    return re.sub(r"[^\W\d_]", "A", re.sub(r"\d", "9", _clean(value)))[:12] or "(empty)"
+
+
+class _VaRepeats:
+    """Counts, in the reader's first pass, the numbers found in more than one dataset (a different entity, or one
+    entity in two files?) and the shapes of the address's state column; written as a ``va-repeats`` event."""
+
+    def __init__(self):
+        self.kind_of, self.across, self.states, self.rows = {}, Counter(), Counter(), 0
+
+    def __call__(self, row: dict):
+        self.rows += 1
+        number, kind = _va_number(row), row.get("_kind") or ""
+        if number:
+            first = self.kind_of.setdefault(number, kind)
+            if first != kind:
+                self.across[f"{first} / {kind}"] += 1
+        if kind:
+            self.states[_va_shape(row.get("state"))] += 1
+
+    def report(self):
+        _event({"event": "va-repeats", "source": "us-va-scc", "rows": self.rows,
+                "numbersInAnotherDataset": dict(self.across.most_common(12)),
+                "stateShapes": dict(self.states.most_common(8))})
+        self.__init__()  # a fresh count for the next read (a download tried again)
+
+
+def _va_read():
+    repeats = _VaRepeats()
+    inner = _best_read(_va_key, va_rank, observe=repeats)
+
+    def read(binary_file):
+        rows = inner(binary_file)
+        first = next(rows, None)  # the first pass is done once the first row comes back
+        repeats.report()
+        if first is not None:
+            yield first
+            yield from rows
+    return read
+
+
 def va_record(row: dict) -> dict:
-    number, name = _clean(row.get("id")).upper(), _clean(row.get("name"))
+    if row.get(OLDER):
+        raise Skip("another row of the same entity in its dataset is kept (the fullest, else the latest)")
+    number, name = _va_number(row), _clean(row.get("name"))
     if not number or not name:
         raise Skip("no entity ID or name")
     jurisdiction = va_jurisdiction(row.get("place"))
@@ -906,6 +1022,6 @@ def va_record(row: dict) -> dict:
 
 VIRGINIA = Profile(
     source="us-va-scc", job="ingest-va", store="us-va-scc", filename="us-va-scc", extension=".jsonl", file_url=VA_PAGE,
-    guard_names=True, ra="US-VA-SCC", read=_jsonl_read, mapper=va_record, locate=va_locate, fetch=va_fetch)
+    guard_names=True, ra="US-VA-SCC", read=_va_read(), mapper=va_record, locate=va_locate, fetch=va_fetch)
 
 BATCH13 = (ROMANIA, SLOVAKIA, VIRGINIA)
