@@ -774,7 +774,9 @@ def _sk_address(entity: dict) -> dict | None:
     postcode = re.sub(r"\s", "", _clean(codes[0] if isinstance(codes, list) and codes else codes))
     town = _text(a.get("municipality"))
     code, country = _code_word(a.get("country"))
-    iso = "SK" if code in ("", "SVK") and not country else sk_country(code, country)
+    # No country written on a real address means Slovakia; an entry with nothing in it says no place at all.
+    slovak = code == "SVK" or (not code and not country and (line or town))
+    iso = "SK" if slovak else sk_country(code, country)
     if not (line or town or iso):
         return None
     return _address(addressLines=[line] if line else [], city=town, postalCode=postcode if postcode.isdigit() else "",

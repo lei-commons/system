@@ -596,3 +596,9 @@ def test_slovakia_keeps_a_foreign_address_country_and_the_screen_passes_it():
     record = SLOVAKIA.record(branch)
     assert "legalAddress" not in record
     assert Screen(date(2026, 12, 29)).record(record) is None
+    # nor does an address entry with nothing in it make a foreign branch Slovak
+    for blank in ({"validFrom": "2020-01-01"}, {"street": ""}, {"country": {}}):
+        branch["addresses"] = [blank]
+        assert "legalAddress" not in SLOVAKIA.record(branch)
+    branch["addresses"] = [{"country": {"code": "SVK"}}]
+    assert SLOVAKIA.record(branch)["legalAddress"] == {"country": "SK"}
