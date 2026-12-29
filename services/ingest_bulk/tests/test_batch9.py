@@ -326,3 +326,18 @@ def test_colombia_never_asks_for_people():
                    "primer_apellido", "numero_identificacion"):
         assert column not in select
     assert query["$where"] == ["codigo_categoria_matricula='01'"] and query["$order"][0].startswith("nit")
+
+
+def test_quebec_reads_a_place_named_at_the_end_of_the_last_address_line():
+    # 2026-12-28 trial: companies constituted outside Québec whose address named its place only at a line's end.
+    from lc_ingest.bulk_batch9 import qc_address, qc_tail_country
+    assert qc_address(["1 HIGH ST", "LONDON W1 ENGLAND"])["country"] == "GB"
+    assert qc_address(["1 RUE", "PARIS 75008 FRANCE"])["country"] == "FR"
+    assert qc_address(["1 AVE", "CALGARY, ALBERTA"])["country"] == "CA"
+    assert qc_address(["1 AVE", "VANCOUVER COLOMBIE-BRITANNIQUE"])["country"] == "CA"
+    assert qc_address(["1 MAIN ST", "DOVER, DELAWARE"])["country"] == "US"
+    assert qc_tail_country("JERSEY CITY, NEW JERSEY") == "US"  # the longest ending wins: never Jersey
+    assert qc_tail_country("ST HELIER JERSEY") == "JE"
+    assert qc_tail_country("SAN JUAN PUERTO RICO") == ""  # in both tables: unknown, never guessed
+    assert qc_tail_country("MONTREAL QC") == "" and qc_tail_country("SAN JOSE CA") == ""  # codes aren't read
+    assert "country" not in qc_address(["1 RUE DE FRANCE"])  # a one-line address is a street

@@ -47,7 +47,7 @@ from lc_core.directory_id import mint
 
 from .bulk import Profile, _clean, plain_csv
 from .bulk_batch3 import _address, xlsx_rows
-from .countries import _norm, french_country, jurisdiction_of
+from .countries import CA_PROVINCES, FR_NAMES, NAMES, _norm, french_country, jurisdiction_of
 from .gleif import Skip
 from .owner_supplied import fetch_for, locate_for, snapshot_read, tidy
 from .registers import US_CODES, US_STATES
@@ -313,6 +313,7 @@ QC_PROVINCES = {  # the legal regime's place (its words before " :" in DomaineVa
     "ÎLE-DU-PRINCE-ÉDOUARD": "CA-PE", "YUKON": "CA-YT",
     "TERRITOIRES DU NORD-OUEST": "CA-NT", "NUNAVUT": "CA-NU",
 }
+QC_PROVINCE_NAMES = {_norm(name) for name in QC_PROVINCES}  # the French names, matched like other place names
 QC_DELETED = {"RO", "RD", "RX"}  # radiée (d'office, sur demande, d'office article 59)
 
 
@@ -351,6 +352,35 @@ def qc_jurisdiction(regime: str) -> str | None:
     return french_country(place) or jurisdiction_of(place)
 
 
+QC_TAIL_WORDS = 4  # the most trailing words of a last address line read as a place name
+
+
+def qc_tail_country(line: str) -> str:
+    """The country a last address line ends with: a country's name (French or English), a Canadian province's or a
+    US state's name, as its last words ('LONDON W1 ENGLAND', 'CALGARY, ALBERTA', 'DOVER, DELAWARE'). The longest
+    ending wins, so 'NEW JERSEY' is the US state, never Jersey. Two-letter codes aren't read (QC, CA and ON collide),
+    and a name in both tables (PUERTO RICO) stays unknown: nothing is guessed. (2026-12-28: records of
+    companies constituted outside Québec whose address named its place only at the end of a line had no place at
+    all and were anomalous.)"""
+    words = _norm(line).split()
+    for n in range(min(QC_TAIL_WORDS, len(words)), 0, -1):
+        tail = " ".join(words[-n:])
+        if len(tail) < 4:
+            continue
+        state = tail in QC_US_STATES
+        province = tail in CA_PROVINCES or tail in QC_PROVINCE_NAMES
+        country = FR_NAMES.get(tail) or NAMES.get(tail)
+        if state and country:
+            return ""
+        if state:
+            return "US"
+        if province:
+            return "CA"
+        if country:
+            return country
+    return ""
+
+
 def qc_address(lines: list) -> dict | None:
     lines = [x for x in lines if x]
     if not lines:
@@ -367,6 +397,8 @@ def qc_address(lines: list) -> dict | None:
         country = "CA"
     elif (m := QC_US_LINE.search(lines[-1].upper())) and m.group(1) in US_CODES:
         country = "US"
+    elif len(lines) > 1:  # a one-line address is a street, never read for a place
+        country = qc_tail_country(lines[-1])
     return _address(addressLines=lines, postalCode=postcode, country=country)
 
 
