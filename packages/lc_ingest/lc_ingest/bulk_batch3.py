@@ -323,8 +323,17 @@ NL_COLUMNS = Columns(
      "alias": ("aliasNaam", "Aliasnaam", "Alias"), "since": ("ingangsDatum", "Ingangsdatum")})
 
 
-def xlsx_rows(data: bytes):
-    """The first worksheet of an .xlsx as lists of cell texts (no extra library: an .xlsx is a ZIP of XML)."""
+XLSX_MAX_ROWS = 1_048_576  # a worksheet's row limit: a larger table is cut there, or goes on in another sheet
+
+
+def xlsx_sheet_count(data: bytes) -> int:
+    with zipfile.ZipFile(io.BytesIO(data)) as x:
+        return sum(1 for n in x.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n))
+
+
+def xlsx_rows(data: bytes, sheet: int = 0):
+    """A worksheet of an .xlsx (the first, unless ``sheet`` says which, counting from 0 in the order of their
+    numbers) as lists of cell texts (no extra library: an .xlsx is a ZIP of XML)."""
     import xml.etree.ElementTree as ET
 
     ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -336,10 +345,11 @@ def xlsx_rows(data: bytes):
                     if si.tag == f"{ns}si":
                         shared.append("".join(t.text or "" for t in si.iter(f"{ns}t")))
                         si.clear()
-        sheets = sorted(n for n in x.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n))
+        sheets = sorted((n for n in x.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)),
+                        key=lambda n: int(re.sub(r"\D", "", n)))
         if not sheets:
             raise ValueError(f"no worksheet in the workbook (it holds {x.namelist()[:10]})")
-        with x.open(sheets[0]) as sheet:
+        with x.open(sheets[sheet]) as sheet:
             for _, el in ET.iterparse(sheet):
                 if el.tag != f"{ns}row":
                     continue

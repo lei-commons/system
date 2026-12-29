@@ -153,7 +153,8 @@ sources:
 
   us-ct-sots:
     active: [Active, Registered, Pending Withdrawal, Pending Conversion, Pending Domestication,
-             Active - Pending Domestication, Pending Merger]   # a pending change: the entity still exists
+             Active - Pending Domestication, Active - Pending Conversion,
+             Pending Merger]   # a pending change: the entity still exists
     dissolved: [Dissolved]
     struck-off: [Forfeited, Revoked]
     merged: [Merged, Consolidated, Consolidation]
@@ -413,6 +414,10 @@ sources:
     active: [Registrovaný]     # no termination date
     dissolved: [Zaniknutý]     # terminated (zánik): the entity ceased to exist
 
-  us-va-scc:                   # the SCC's entity status as the file writes it; only the certain words until the trial
-    active: [ACTIVE]
+  us-va-scc:                   # the SCC's entity status as the file writes it (the first trial, 2026-12-29: three words)
+    active: [ACTIVE,
+             PENDINACT]        # pending inactive: an annual fee or report is overdue and the entity will be ended if it
+                               # isn't filed, but it still exists (as a strike-off only proposed, above)
     merged: [MERGED]
+    inactive: [INACTIVE]       # no longer active on the register: ended, revoked, cancelled or withdrawn, the file
+                               # doesn't say which

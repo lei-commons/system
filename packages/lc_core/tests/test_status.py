@@ -68,6 +68,8 @@ def test_every_word_cyprus_trial_measured_is_mapped():
 # and here, so the map can't lose it again (nz-charities' first trial, 2026-12-25: 250 records "Removed").
 TRIAL_WORDS = {
     "nz-charities": {"Registered": "active", "Deregistered": "inactive", "Removed": "inactive"},
+    # us-va-scc's first trial, 2026-12-29: 892,107 records INACTIVE and 32,166 PENDINACT unmapped.
+    "us-va-scc": {"ACTIVE": "active", "INACTIVE": "inactive", "PENDINACT": "active"},
 }
 
 # The same for production sources: every word the daily snapshot's manifest once counted as unmapped
@@ -90,6 +92,7 @@ SNAPSHOT_WORDS = {
         "Registered": "active", "Pending Conversion": "active", "Pending Domestication": "active",
         "Active - Pending Domestication": "active", "Pending Merger": "active", "Removed": "inactive",
         "Pending Filing": "unknown",
+        "Active - Pending Conversion": "active",  # 2026-12-28 and 12-29: 3 records
     },
 }
 
