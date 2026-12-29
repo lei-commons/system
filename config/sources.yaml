@@ -84,6 +84,16 @@ volume_guard:
   # enforce: production publishes only screened records, and holds a run over max_anomalous_pct. Trials always
   # enforce. Owner, 2026-12-26: stays measure until the owner has studied the impact report and re-confirmed.
   anomalies_in_production: measure
+  # The sources that mode is for: those in production when the owner decided (2026-12-29) that every source promoted
+  # from then on enforces from its first production run. A production source not listed here enforces, so a promotion
+  # changes nothing here and never adds to this list. It only shrinks: remove a source to enforce it too (the
+  # owner's decision, after the impact report); anomalies_in_production: enforce enforces them all.
+  measured_sources: [
+    ar-rns, au-abr-abn, au-asic, br-rfb-cnpj, ca-cra-charities, ca-ised, cy-drcor, cz-csu-res, ee-rik, fi-prh,
+    fr-insee-sirene, fr-rna, gb-ccew, gb-ccni, gb-coh, gb-oscr, gleif, ie-cro, il-ica-npo, in-mca, jp-nta,
+    lv-ur, nl-anbi, no-brreg, nz-charities, pe-sunat-ruc, sg-acra, si-ajpes-prs, tw-mof-tax, ua-edr,
+    us-cms-nppes-org, us-co-sos, us-ct-sots, us-fdic-institutions, us-irs-eo-bmf, us-ncua-credit-unions,
+    us-ny-dos, us-or-sos, us-pa-dos, us-tx-franchise]
   mapping_upgrades:
     - source: us-ny-dos
       publish: 2026-W48

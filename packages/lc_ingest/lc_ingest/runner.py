@@ -9,9 +9,10 @@
 5. Diff: one shard at a time, screen each entity record (lc_ingest.repair: fields repaired or withheld, records
    that still can't be published anomalous; every trace in the anomaly ledger), compare with the stored shard and
    stage the result. Only one shard's records are ever in memory, so file size doesn't matter. In ``measure`` mode
-   (config/sources.yaml volume_guard.anomalies_in_production, the default) the records are written exactly as
-   mapped and the screen only says what it would have done; in ``enforce`` mode only screened records are written,
-   and a run with more than max_anomalous_pct anomalous records is held, keeping the last good data.
+   (config/sources.yaml volume_guard.anomalies_in_production, for the sources in measured_sources) the records
+   are written exactly as mapped and the screen only says what it would have done; in ``enforce`` mode (every other
+   source, so each one promoted since 2026-12-29) only screened records are written, and a run with more than
+   max_anomalous_pct anomalous records is held, keeping the last good data.
 6. Guard: if an implausible share of existing records changed, stop with nothing written,
    unless the owner approved a one-time mapping upgrade for exactly this source and
    publication (config/sources.yaml volume_guard.mapping_upgrades); that is logged.
@@ -118,7 +119,7 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
     notes the key as measured. The caller gives a trial its own small store and a key that names the code.
 
     Entity records are screened the same way on trial and in production (lc_ingest.repair; owner, 2026-12-26): a
-    trial always enforces (it publishes nothing); production follows ``guard_settings.anomalies_in_production``.
+    trial always enforces (it publishes nothing); production follows ``guard_settings.mode_for(source)``.
     ``today`` (for dates in the future) defaults to the trial's measuring day, or the run's day.
     """
     try:
@@ -145,7 +146,7 @@ def run_ingest(*, gateway, store, gate, find, read, mapper, source: str, maker: 
 
     counts = Counter()
     entities = kind == "entity"  # relationships have no name or dates: left as mapped
-    enforce = settings.anomalies_in_production == guard.ENFORCE
+    enforce = settings.mode_for(source) == guard.ENFORCE
     source_id = f"src:{source}-{filename}"
     with tempfile.TemporaryDirectory(prefix="ingest-") as work:
         for sub in ("in", "stage"):
