@@ -456,3 +456,30 @@ def test_virginia_fails_loudly_with_header_names(capsys):
         fetch(b"0123456EXAMPLE WIDGETS INC      ACTIVE19980401VA\n")
     assert "EXAMPLE" not in str(err.value)
     assert len(events(capsys, "layout-unexpected")) == 4
+
+
+def test_slovakia_keeps_a_foreign_address_country_and_the_screen_passes_it():
+    # The first trial (2026-12-27): 8 foreign branches had neither a jurisdiction nor a country: the mapper dropped
+    # the address's country whenever it wasn't Slovakia.
+    from lc_ingest.repair import Screen
+    branch = sk_entity("22223333", "Pobočka", "931", "Organizačná zložka podniku zahraničnej osoby")
+    branch["addresses"] = [{"street": "Hauptstraße", "buildingNumber": "1", "postalCodes": ["10115"],
+                            "municipality": {"value": "Berlin"}, "country": {"value": "Nemecko", "code": "276"}}]
+    record = SLOVAKIA.record(branch)
+    assert "legalJurisdiction" not in record and record["legalAddress"]["country"] == "DE"
+    assert Screen(date(2026, 12, 29)).record(record) is not None
+    # by its Slovak name alone, by an English name, and a country given without a street or town
+    for country, iso in (({"value": "Česká republika"}, "CZ"), ({"value": "Austria"}, "AT"),
+                         ({"value": "Maďarsko", "code": "348"}, "HU")):
+        branch["addresses"] = [{"country": country}]
+        assert SLOVAKIA.record(branch)["legalAddress"] == {"country": iso}
+    # a Slovak address stays SK, with or without the country written
+    assert SLOVAKIA.record(sk_entity())["legalAddress"]["country"] == "SK"
+    plain = sk_entity()
+    del plain["addresses"][0]["country"]
+    assert SLOVAKIA.record(plain)["legalAddress"]["country"] == "SK"
+    # no place at all: the screen marks it anomalous
+    branch["addresses"] = [{"country": {"value": "Neznáma krajina"}}]
+    record = SLOVAKIA.record(branch)
+    assert "legalAddress" not in record
+    assert Screen(date(2026, 12, 29)).record(record) is None

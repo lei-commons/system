@@ -57,6 +57,7 @@ from .bulk import Profile, _clean, _unquote
 from .bulk_batch3 import _address, _dmy, xlsx_rows
 from .bulk_batch10 import _event, _settings
 from .gleif import Skip
+from .countries import country_code
 from .socrata import us_address, us_jurisdiction
 
 DELIMITERS = ("^", ";", ",", "|", "\t")
@@ -525,6 +526,42 @@ SK_LEGAL_WORDS = (
     "obec", "mesto", "kraj", "strana", "hnutie", "cirkev", "nabozensk", "institucia", "zvaz", "jednota", "unia",
     "spolocenstvo", "pravnick", "zastupenie", "urad", "ministerstvo", "poistovna", "agentura", "skola", "univerzit")
 SK_ACTIVE, SK_ENDED = "Registrovaný", "Zaniknutý"  # built from the termination date
+# An address's country, as the RPO codes it (ISO 3166-1 numeric) or names it in Slovak. A foreign entity's address is
+# often its only place (the first trial, 2026-12-27: 8 records with neither a jurisdiction nor a country), so a
+# foreign country is kept, never dropped. Anything else is read by its English name or two-letter code, if it is one.
+SK_COUNTRY_CODES = {
+    "703": "SK", "203": "CZ", "348": "HU", "040": "AT", "276": "DE", "616": "PL", "804": "UA", "840": "US",
+    "826": "GB", "528": "NL", "756": "CH", "250": "FR", "380": "IT", "196": "CY", "056": "BE", "442": "LU",
+    "724": "ES", "643": "RU", "705": "SI", "191": "HR", "688": "RS", "642": "RO", "100": "BG", "208": "DK",
+    "752": "SE", "578": "NO", "246": "FI", "372": "IE", "620": "PT", "300": "GR", "440": "LT", "428": "LV",
+    "233": "EE", "156": "CN", "392": "JP", "410": "KR", "124": "CA", "036": "AU", "376": "IL", "792": "TR",
+    "438": "LI", "492": "MC", "470": "MT", "112": "BY", "498": "MD", "070": "BA", "807": "MK", "008": "AL",
+}
+SK_COUNTRY_NAMES = {
+    "slovenska republika": "SK", "slovensko": "SK", "ceska republika": "CZ", "cesko": "CZ", "madarsko": "HU",
+    "rakusko": "AT", "rakuska republika": "AT", "nemecko": "DE", "spolkova republika nemecko": "DE", "polsko": "PL",
+    "polska republika": "PL", "ukrajina": "UA", "spojene staty americke": "US", "spojene kralovstvo": "GB",
+    "spojene kralovstvo velkej britanie a severneho irska": "GB", "holandsko": "NL", "holandske kralovstvo": "NL",
+    "svajciarsko": "CH", "svajciarska konfederacia": "CH", "francuzsko": "FR", "francuzska republika": "FR",
+    "taliansko": "IT", "talianska republika": "IT", "cyprus": "CY", "cyperska republika": "CY", "belgicko": "BE",
+    "belgicke kralovstvo": "BE", "luxembursko": "LU", "spanielsko": "ES", "spanielske kralovstvo": "ES",
+    "ruska federacia": "RU", "rusko": "RU", "slovinsko": "SI", "chorvatsko": "HR", "srbsko": "RS", "rumunsko": "RO",
+    "bulharsko": "BG", "dansko": "DK", "svedsko": "SE", "norsko": "NO", "finsko": "FI", "irsko": "IE",
+    "portugalsko": "PT", "grecko": "GR", "litva": "LT", "lotyssko": "LV", "estonsko": "EE", "cina": "CN",
+    "japonsko": "JP", "kanada": "CA", "australia": "AU", "izrael": "IL", "turecko": "TR", "lichtenstajnsko": "LI",
+    "monako": "MC", "malta": "MT", "bielorusko": "BY", "moldavsko": "MD",
+}
+
+
+def sk_country(code, word) -> str | None:
+    """An address's country as an ISO code, from the RPO's code or its Slovak (or English) name; None if unknown."""
+    code = _clean(code).upper()
+    if code in SK_COUNTRY_CODES.values():
+        return code
+    if code.isdigit() and code.zfill(3) in SK_COUNTRY_CODES:
+        return SK_COUNTRY_CODES[code.zfill(3)]
+    folded = " ".join(_ascii(word).casefold().split())
+    return SK_COUNTRY_NAMES.get(folded) or country_code(word)
 
 
 def _sk_base() -> str:
@@ -691,12 +728,11 @@ def _sk_address(entity: dict) -> dict | None:
     postcode = re.sub(r"\s", "", _clean(codes[0] if isinstance(codes, list) and codes else codes))
     town = _text(a.get("municipality"))
     code, country = _code_word(a.get("country"))
-    slovak = code in ("703", "SK", "SVK") or _ascii(country).casefold() in ("", "slovenska republika", "slovensko",
-                                                                           "slovakia", "slovak republic")
-    if not (line or town):
+    iso = "SK" if code in ("", "SVK") and not country else sk_country(code, country)
+    if not (line or town or iso):
         return None
     return _address(addressLines=[line] if line else [], city=town, postalCode=postcode if postcode.isdigit() else "",
-                    country="SK" if slovak else "")
+                    country=iso or "")
 
 
 def _sk_date(value) -> str | None:
