@@ -570,3 +570,35 @@ def test_virginia_says_when_a_workbook_ends_on_a_full_sheet(capsys, monkeypatch)
     read = events(capsys, "va-read")[0]
     assert read["atRowLimit"] == ["Limited liability company"]
     assert read["sheets"]["Limited liability company"]["last sheet full"] == 1
+
+def test_slovakia_keeps_a_foreign_address_country_and_the_screen_passes_it():
+    # The first trial (2026-12-27): 8 foreign branches had neither a jurisdiction nor a country: the mapper dropped
+    # the address's country whenever it wasn't Slovakia.
+    from lc_ingest.repair import Screen
+    branch = sk_entity("22223333", "Pobočka", "931", "Organizačná zložka podniku zahraničnej osoby")
+    branch["addresses"] = [{"street": "Hauptstraße", "buildingNumber": "1", "postalCodes": ["10115"],
+                            "municipality": {"value": "Berlin"}, "country": {"value": "Nemecko", "code": "276"}}]
+    record = SLOVAKIA.record(branch)
+    assert "legalJurisdiction" not in record and record["legalAddress"]["country"] == "DE"
+    assert Screen(date(2026, 12, 29)).record(record) is not None
+    # by its Slovak name alone, by an English name, and a country given without a street or town
+    for country, iso in (({"value": "Česká republika"}, "CZ"), ({"value": "Austria"}, "AT"),
+                         ({"value": "Maďarsko", "code": "348"}, "HU")):
+        branch["addresses"] = [{"country": country}]
+        assert SLOVAKIA.record(branch)["legalAddress"] == {"country": iso}
+    # a Slovak address stays SK, with or without the country written
+    assert SLOVAKIA.record(sk_entity())["legalAddress"]["country"] == "SK"
+    plain = sk_entity()
+    del plain["addresses"][0]["country"]
+    assert SLOVAKIA.record(plain)["legalAddress"]["country"] == "SK"
+    # no place at all: the screen marks it anomalous
+    branch["addresses"] = [{"country": {"value": "Neznáma krajina"}}]
+    record = SLOVAKIA.record(branch)
+    assert "legalAddress" not in record
+    assert Screen(date(2026, 12, 29)).record(record) is None
+    # nor does an address entry with nothing in it make a foreign branch Slovak
+    for blank in ({"validFrom": "2020-01-01"}, {"street": ""}, {"country": {}}):
+        branch["addresses"] = [blank]
+        assert "legalAddress" not in SLOVAKIA.record(branch)
+    branch["addresses"] = [{"country": {"code": "SVK"}}]
+    assert SLOVAKIA.record(branch)["legalAddress"] == {"country": "SK"}
