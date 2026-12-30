@@ -513,6 +513,7 @@ def test_virginia_keeps_one_row_per_number_in_a_dataset_and_counts_numbers_in_tw
     assert seen[0]["numberShapes"] == {"Corporation: 99999999": 2, "Limited partnership: 99999999": 1,
                                        "Limited liability company: A9999999": 1}
     assert "RICHMOND" not in json.dumps(seen) and "00347815" not in json.dumps(seen)
+    assert seen[0]["unreadPlaces"] == {"Corporation: (empty)": 1} and seen[0]["unreadPlacesTotal"] == 1
     # a second read counts afresh
     mapped(VIRGINIA, VIRGINIA.read(jsonl(rows[:1])))
     assert events(capsys, "va-repeats")[0]["rows"] == 1
@@ -604,3 +605,20 @@ def test_slovakia_keeps_a_foreign_address_country_and_the_screen_passes_it():
         assert "legalAddress" not in SLOVAKIA.record(branch)
     branch["addresses"] = [{"country": {"code": "SVK"}}]
     assert SLOVAKIA.record(branch)["legalAddress"] == {"country": "SK"}
+
+
+def test_virginia_counts_the_places_of_formation_it_cannot_read(capsys):
+    # The 2026-12-30 trial: 113 foreign entities (numbers starting F) with neither a jurisdiction nor a country. The
+    # read counts each unread place of formation (a state or country, never an address) so the mapper can learn it.
+    rows = [
+        {"id": "F0000001", "name": "ONE FOREIGN INC", "place": "DE", "_kind": "Corporation"},
+        {"id": "F0000002", "name": "TWO FOREIGN INC", "place": "Elbonia", "_kind": "Corporation"},
+        {"id": "F0000003", "name": "THREE FOREIGN INC", "place": "ELBONIA", "_kind": "Corporation"},
+        {"id": "T0000004", "name": "FOUR FOREIGN LLC", "place": "", "city": "RICHMOND", "state": "VA",
+         "_kind": "Limited liability company"},
+    ]
+    mapped(VIRGINIA, VIRGINIA.read(jsonl(rows)))
+    seen = events(capsys, "va-repeats")[0]
+    assert seen["unreadPlaces"] == {"Corporation: ELBONIA": 2, "Limited liability company: (empty)": 1}
+    assert seen["unreadPlacesTotal"] == 3
+    assert "RICHMOND" not in json.dumps(seen)  # never an address

@@ -1030,11 +1030,14 @@ def _va_shape(value) -> str:
 
 class _VaRepeats:
     """Counts, in the reader's first pass, the numbers found in more than one dataset (a different entity, or one
-    entity in two files?), the shapes of the address's state column and each dataset's number shapes (the first
-    trial's main shape was 55%); written as a ``va-repeats`` event."""
+    entity in two files?), the shapes of the address's state column, each dataset's number shapes (the first
+    trial's main shape was 55%) and the places of formation va_jurisdiction can't read (the 2026-12-30 trial left
+    113 foreign entities with neither a jurisdiction nor a country); written as a ``va-repeats`` event. A place of
+    formation is a state or country, never an address, so its value is counted (cut to 30 characters)."""
 
     def __init__(self):
         self.kind_of, self.across, self.states, self.shapes, self.rows = {}, Counter(), Counter(), Counter(), 0
+        self.places = Counter()
 
     def __call__(self, row: dict):
         self.rows += 1
@@ -1046,11 +1049,14 @@ class _VaRepeats:
         if kind:
             self.states[_va_shape(row.get("state"))] += 1
             self.shapes[f"{kind}: {_va_shape(number)}"] += 1
+        if va_jurisdiction(row.get("place")) is None:
+            self.places[f"{kind}: {_clean(row.get('place')).upper()[:30] or '(empty)'}"] += 1
 
     def report(self):
         _event({"event": "va-repeats", "source": "us-va-scc", "rows": self.rows,
                 "numbersInAnotherDataset": dict(self.across.most_common(12)),
-                "stateShapes": dict(self.states.most_common(8)), "numberShapes": dict(self.shapes.most_common(12))})
+                "stateShapes": dict(self.states.most_common(8)), "numberShapes": dict(self.shapes.most_common(12)),
+                "unreadPlaces": dict(self.places.most_common(15)), "unreadPlacesTotal": sum(self.places.values())})
         self.__init__()  # a fresh count for the next read (a download tried again)
 
 
