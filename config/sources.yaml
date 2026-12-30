@@ -921,7 +921,7 @@ sources:
         entities, the registered agent and coordinates never kept, general partnerships left out).
       verified: false
     # Built 2026-12-16 on trial: lc_ingest.bulk_batch7 IOWA, the owner-supplied bundle in intake/us-ia-sos/.
-    pipeline: {stage: trial, job: ingest-us-ia, image: ingest-bulk, store: us-ia-sos, records_as: us-ia-sos,
+    pipeline: {stage: production, job: ingest-us-ia, image: ingest-bulk, store: us-ia-sos, records_as: us-ia-sos,
                label: Iowa Secretary of State, refresh: when the owner adds a download,
                dataset: "Active Iowa Business Entities (data.iowa.gov)",
                attribution: "Source: Iowa Secretary of State, Active Iowa Business Entities (data.iowa.gov), CC BY 4.0; modified by lei-commons."}
@@ -1079,7 +1079,7 @@ sources:
     # Minted under CA-QC-NEQ (no GLEIF code for the register is confirmed in the repository; add it before promotion
     # if one is). A federal or other province's company registered in Québec is also in its home register (ca-ised,
     # ...) under that register's number: two records, never a guessed merge.
-    pipeline: {stage: trial, job: ingest-qc, image: ingest-bulk, store: ca-qc-req, records_as: ca-qc-req,
+    pipeline: {stage: production, job: ingest-qc, image: ingest-bulk, store: ca-qc-req, records_as: ca-qc-req,
                label: Registraire des entreprises (Québec), refresh: when the owner adds a download,
                dataset: "Registre des entreprises, open data (Données Québec)",
                attribution: "Source: Registraire des entreprises du Québec, open data (Données Québec), licensed under CC BY-NC-SA 4.0; modified by lei-commons."}
@@ -1703,7 +1703,7 @@ sources:
     # before il-ica-npo: in the snapshot merge the earlier source keeps every field it gives, so the Registrar of
     # Companies' own record (status, type, address) wins and il-ica-npo only fills gaps (lc_publish.snapshot.merge;
     # services/ingest_bulk/tests/test_batch8.py checks the order).
-    pipeline: {stage: trial, job: ingest-il-ica, image: ingest-bulk, store: il-ica, records_as: il-ica,
+    pipeline: {stage: production, job: ingest-il-ica, image: ingest-bulk, store: il-ica, records_as: il-ica,
                label: Israel companies (Corporations Authority), refresh: when the owner adds a download,
                dataset: "Database of companies (data.gov.il ministry_of_justice/ica_companies)",
                attribution: "Source: Israeli Corporations Authority, database of companies (data.gov.il); modified by lei-commons."}
@@ -1882,7 +1882,7 @@ sources:
     # number_schemes (docs/source-trials.md item 6): the registration number is, by design, either the NIT (9
     # digits, 8 or 9 first; 71% of the trial's numbers) or <chamber>-<matrícula> (the matrícula without its leading
     # zeros; 29%), so no single shape reaches 95%. The trial counts the numbers matching neither.
-    pipeline: {stage: trial, job: ingest-co-rues, image: ingest-bulk, store: co-rues, records_as: co-rues,
+    pipeline: {stage: production, job: ingest-co-rues, image: ingest-bulk, store: co-rues, records_as: co-rues,
                label: RUES chambers of commerce (Colombia), refresh: weekly,
                dataset: "RUES: personas jurídicas y entidades sin ánimo de lucro (datos.gov.co c82u-588k)",
                attribution: "Source: Registro Único Empresarial y Social (RUES), Confecámaras and the chambers of commerce, via datos.gov.co, licensed under CC BY-SA 4.0; modified by lei-commons.",
@@ -2073,7 +2073,7 @@ sources:
     # found by listing the RPO's object storage; streamed, each entity cut down to the kept fields and natural persons
     # dropped before anything is written; statutory bodies and stakeholders never written. api.bucket: the bucket's
     # name, an assumption the first trial checks.
-    pipeline: {stage: trial, job: ingest-sk, image: ingest-bulk, store: sk-rpo, records_as: sk-rpo,
+    pipeline: {stage: production, job: ingest-sk, image: ingest-bulk, store: sk-rpo, records_as: sk-rpo,
                label: Register of Legal Entities (Slovakia), refresh: monthly,
                dataset: "RPO monthly full snapshot (batch-init)",
                attribution: "Source: Statistical Office of the Slovak Republic, Register of Legal Entities, Entrepreneurs and Public Authorities (RPO), licensed under CC BY 4.0; modified by lei-commons (natural persons left out, fields mapped).",
@@ -2181,7 +2181,7 @@ sources:
     # by hand and data-downloads' tools/clean_lt.py cleans them into the bundle in intake/lt-jar/ (no individual
     # enterprises, partnerships or family homes). Minted under LT-JAR (no GLEIF code for the register is confirmed in the repository). The foreign legal
     # entities' branches file (the page's third row) wasn't sampled; the registered file already lists them.
-    pipeline: {stage: trial, job: ingest-lt, image: ingest-bulk, store: lt-jar, records_as: lt-jar,
+    pipeline: {stage: production, job: ingest-lt, image: ingest-bulk, store: lt-jar, records_as: lt-jar,
                label: Register of Legal Entities (Lithuania), refresh: when the owner adds a download,
                dataset: "Juridinių asmenų registras, raw data (Registrų centras)",
                attribution: "Source: State Enterprise Centre of Registers (Registrų centras), Register of Legal Entities open data, licensed under CC BY 4.0; modified by lei-commons."}
@@ -2244,7 +2244,7 @@ sources:
       verified: false
     # Built 2026-12-22 on trial: lc_ingest.bulk_batch9 MOLDOVA, the newest workbook found through the portal's CKAN
     # catalogue. Minted under MD-IDNO (no GLEIF code for the register is confirmed in the repository).
-    pipeline: {stage: trial, job: ingest-md, image: ingest-bulk, store: md-asp, records_as: md-asp,
+    pipeline: {stage: production, job: ingest-md, image: ingest-bulk, store: md-asp, records_as: md-asp,
                label: State Register of legal units (Moldova), refresh: irregular (about weekly),
                dataset: "State Register of legal units: enterprises (dataset.gov.md 11736)",
                attribution: "Source: Public Services Agency (Agenția Servicii Publice), State Register of legal units, via dataset.gov.md; modified by lei-commons."}
@@ -2807,7 +2807,7 @@ sources:
     # its shape varies with the court (main shape 6%). It keeps the court because HRB numbers repeat across courts.
     # Declared: <court> <register> <number>[ <suffix>], with the registers the mapper keeps (PR is dropped), and
     # OffeneRegister's own company number (court code_register number) for a row without a native one.
-    pipeline: {stage: trial, job: ingest-de-or, image: ingest-bulk, store: de-offeneregister,
+    pipeline: {stage: production, job: ingest-de-or, image: ingest-bulk, store: de-offeneregister,
                records_as: de-offeneregister, label: OffeneRegister.de (Germany, 2017-2019), refresh: never (frozen),
                dataset: "OffeneRegister.de: de_companies_ocdata.jsonl (retrieved 2017-2019)",
                attribution: "Source: OffeneRegister.de (Open Knowledge Foundation Deutschland and OpenCorporates), a snapshot of the German commercial register retrieved in 2017-2019, licensed under CC BY 4.0; modified by lei-commons.",
@@ -3083,7 +3083,7 @@ sources:
     # (data-downloads' tools/clean_odbus.py). Minted under CA-ODBUS, a lei-commons scheme for the file's record ID
     # (stable within this frozen release; not a registration authority). Its licence status isn't a legal status
     # (config/status.yaml). Records may duplicate a register's record of the same company: never merged by guess.
-    pipeline: {stage: trial, job: ingest-ca-odbus, image: ingest-bulk, store: ca-statcan-odbus,
+    pipeline: {stage: production, job: ingest-ca-odbus, image: ingest-bulk, store: ca-statcan-odbus,
                records_as: ca-statcan-odbus, label: Open Database of Businesses (Statistics Canada),
                refresh: when the owner adds a download,
                dataset: "Open Database of Businesses, version 1 (Statistics Canada, table 21-26-0003)",

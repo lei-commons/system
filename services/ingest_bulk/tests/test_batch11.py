@@ -44,11 +44,11 @@ def mapped():
     return kept, why
 
 
-def test_registered_as_an_owner_supplied_trial():
+def test_registered_as_an_owner_supplied_source():
     assert PROFILES["ca-statcan-odbus"] is ODBUS
     assert ODBUS.extension == ".tar.gz" and ODBUS.file_url == "" and ODBUS.tidy and ODBUS.fetch and ODBUS.locate
     source = next(s for s in _sources() if s["id"] == "ca-statcan-odbus")
-    assert source["pipeline"]["stage"] == "trial" and source["pipeline"]["job"] == ODBUS.job
+    assert source["pipeline"]["stage"] == "production" and source["pipeline"]["job"] == ODBUS.job
     assert source["url"].startswith("https://www150.statcan.gc.ca/")
     licence = records()["ca-statcan-odbus"]
     assert licence["class"] == "open-attribution" and "Open Database of Businesses" in licence["attribution_text"]
