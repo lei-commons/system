@@ -371,6 +371,19 @@ def test_find_a_tender_keeps_public_bodies_and_registered_suppliers_once():
                                     "no organisation identifier", "identifier from another country's register"])
 
 
+def test_find_a_tender_takes_a_usable_name_from_another_notice_of_the_party():
+    # The 2026-12-30 trial: one buyer's newest notice named it "1", an anomalous record. The same identifier in an
+    # older notice carries its real name. A usable newest name is never replaced, and a placeholder never wins.
+    ppon = ("GB-PPON", "PQGC-5667-VDDT")
+    data = releases([party("1", ["buyer"], ppon)], [party("-", ["buyer"], ppon)],
+                    [party("Parish Council of Somewhere", ["buyer"], ppon)], [party("Another Name", ["buyer"], ppon)],
+                    [party("Borough Council", ["buyer"], ("GB-PPON", "PAAA-1111-BBBB"))],
+                    [party("1", ["buyer"], ("GB-PPON", "PAAA-1111-BBBB"))],
+                    [party("2", ["buyer"], ("GB-PPON", "PCCC-2222-DDDD"))])
+    kept, _ = mapped(FIND_A_TENDER, FIND_A_TENDER.read(io.BytesIO(data)))
+    assert [r["legalName"] for r in kept] == ["Parish Council of Somewhere", "Borough Council", "2"]
+
+
 def test_find_a_tender_plan_reads_new_notices_and_walks_back():
     manifest = {}
     key, url = fts_plan(None, manifest, date(2026, 12, 22), now=datetime(2026, 12, 22, 8, 0, 0))

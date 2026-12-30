@@ -50,6 +50,7 @@ from .bulk import Profile, _clean
 from .bulk_batch3 import _address
 from .gleif import Skip
 from .owner_supplied import fetch_for, locate_for, snapshot_read, tidy
+from .repair import name_kinds, usable_name
 
 
 def _event(record: dict) -> None:
@@ -491,8 +492,10 @@ def _fts_schemes(party: dict) -> dict:
 
 
 def fts_read(binary_file):
-    """Each party once (the newest release's details first; its roles from every release in the run). Only the
-    fields the mapper reads are kept: the contact point and connected persons are dropped here."""
+    """Each party once (the newest release's details first; its roles from every release in the run). A party whose
+    newest name is unusable (a placeholder such as "1") takes the first usable name another notice gives it: the
+    same identifier is the same organisation (the 2026-12-30 trial had one buyer named "1"). Only the fields the
+    mapper reads are kept: the contact point and connected persons are dropped here."""
     parties = {}
     for line in binary_file:
         if not line.strip():
@@ -512,6 +515,9 @@ def fts_read(binary_file):
                                 "details": {k: (party.get("details") or {}).get(k) for k in ("url", "classifications")}}
             else:
                 kept["roles"] = sorted(set(kept["roles"]) | set(party.get("roles") or []))
+                name = _clean(party.get("name"))
+                if name_kinds(_clean(kept["name"])) and usable_name(name):
+                    kept["name"] = name
     yield from parties.values()
 
 
