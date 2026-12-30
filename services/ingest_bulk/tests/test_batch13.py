@@ -57,14 +57,16 @@ def test_profiles_are_built_as_bulk_trial_profiles():
     assert all(p.guard_names and p.locate for p in bulk_batch13.BATCH13)
 
 
-def test_profiles_are_registered_on_trial_with_licence_records_and_status_words():
+def test_profiles_are_registered_with_licence_records_and_status_words():
     from lc_core.licence import records
     from lc_core.sources import stage
     from lc_core.status import default
     from lc_ingest.profiles import PROFILES
 
     for profile in bulk_batch13.BATCH13:
-        assert PROFILES[profile.source] is profile and stage(profile.source) == "trial"
+        promoted = profile.source == "sk-rpo"  # 2026-12-30
+        assert PROFILES[profile.source] is profile
+        assert stage(profile.source) == ("production" if promoted else "trial")
     licences = records()
     assert licences["ro-onrc"]["id"] == licences["sk-rpo"]["id"] == "CC-BY-4.0"
     assert licences["us-va-scc"]["class"] == "provider-terms" and not licences["us-va-scc"]["stated"]
