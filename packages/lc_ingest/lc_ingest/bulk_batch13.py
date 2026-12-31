@@ -62,7 +62,7 @@ from .bulk_batch3 import XLSX_MAX_ROWS, _address, _dmy, xlsx_rows, xlsx_sheet_co
 from .bulk_batch10 import _event, _settings
 from .gleif import Skip
 from .countries import country_code
-from .socrata import us_address, us_jurisdiction
+from .socrata import US_NAMES, us_address, us_jurisdiction
 
 DELIMITERS = ("^", ";", ",", "|", "\t")
 VALUE_LIKE = re.compile(r"\d{3,}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|@")
@@ -910,13 +910,22 @@ def _va_rows(path: str, what: str, sheets: Counter | None = None):
     A worksheet holds at most XLSX_MAX_ROWS rows, so a larger table goes on in the next sheet (the first trial read
     1,048,570 LLCs from the first sheet alone, 2026-12-29). A later sheet is read when it starts with the first sheet's
     header (which is skipped), or, with no header, when the sheet before it was full. Any other sheet (notes, a
-    legend) is left out. ``sheets`` counts the sheets read, the sheets left out and the full sheets."""
+    legend) is left out. ``sheets`` counts the sheets read, the sheets left out and the full sheets. A CSV is
+    counted as cut ("last sheet full") when it holds a header and XLSX_MAX_ROWS - 1 rows or more: it was probably
+    saved from a full sheet."""
     sheets = sheets if sheets is not None else Counter()
     with open(path, "rb") as f:
         head = f.read(4)
         f.seek(0)
         if head != b"PK\x03\x04":
-            yield from _csv_rows(f, VA_FIELDS, what, "us-va-scc")
+            # A CSV saved from a workbook is cut where the sheet was: a header and XLSX_MAX_ROWS - 1 rows (the 2026-12-31
+            # trial's LLC file was a CSV of exactly that many rows, which the sheet counts never saw).
+            count = 0
+            for row in _csv_rows(f, VA_FIELDS, what, "us-va-scc"):
+                count += 1
+                yield row
+            sheets["csv"] = 1
+            sheets["last sheet full"] = int(count + 1 >= XLSX_MAX_ROWS)  # probably cut at a sheet's row limit
             return
         data = f.read()
     rows = xlsx_rows(data)
@@ -1007,6 +1016,14 @@ def va_jurisdiction(place: str) -> str | None:
     return us_jurisdiction(place) if place else None
 
 
+def va_state(value) -> str:
+    """The address's state as its two-letter code: the SCC's files write most states in words ("VIRGINIA", "NEW
+    YORK"; the 2026-12-31 trial had 0% of addresses with a country, since only a code makes an address American).
+    Anything else (a code, a foreign region, empty) is kept as written."""
+    value = _clean(value)
+    return US_NAMES.get(value.upper(), value)
+
+
 def _va_number(row: dict) -> str:
     return _clean(row.get("id")).upper()
 
@@ -1081,7 +1098,7 @@ def va_record(row: dict) -> dict:
     if not number or not name:
         raise Skip("no entity ID or name")
     jurisdiction = va_jurisdiction(row.get("place"))
-    address = us_address(row.get("city"), row.get("state"), row.get("zip"),
+    address = us_address(row.get("city"), va_state(row.get("state")), row.get("zip"),
                          lines=(row.get("street1"), row.get("street2")))
     asof = _clean(row.get("_asof"))
     return {
