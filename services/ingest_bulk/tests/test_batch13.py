@@ -539,6 +539,8 @@ def workbook_sheets(sheets):
 
 
 HEAD = ["LLC-ID", "LLC-Name", "LLC-Status", "LLC-State-Inc"]
+# One corporation, so a test that shrinks the row limit doesn't find the corporation file at it.
+CORP_ONE = b"".join(CORP.splitlines(keepends=True)[:2])
 
 
 def llc(n):
@@ -554,7 +556,7 @@ def test_virginia_reads_a_table_that_goes_on_in_further_sheets(capsys, monkeypat
         [llc(5)],                            # no header, after a full sheet: the table goes on
         [["Notes"], ["Data as of March"]],   # not full before it, no header: left out
     ])
-    gateway, out = Gateway(va_answers(), va_files(**{"llc-limited-liability-company": book})), io.BytesIO()
+    gateway, out = Gateway(va_answers(), va_files(corporation=CORP_ONE, **{"llc-limited-liability-company": book})), io.BytesIO()
     va_fetch(gateway, va_locate(gateway)[1], out)
     read = events(capsys, "va-read")[0]
     assert read["rows"]["Limited liability company"] == 5
@@ -568,7 +570,7 @@ def test_virginia_reads_a_table_that_goes_on_in_further_sheets(capsys, monkeypat
 def test_virginia_says_when_a_workbook_ends_on_a_full_sheet(capsys, monkeypatch):
     monkeypatch.setattr(bulk_batch13, "XLSX_MAX_ROWS", 3)
     book = workbook_sheets([[HEAD, llc(1), llc(2)]])  # full, and nothing after it: probably cut short
-    gateway, out = Gateway(va_answers(), va_files(**{"llc-limited-liability-company": book})), io.BytesIO()
+    gateway, out = Gateway(va_answers(), va_files(corporation=CORP_ONE, **{"llc-limited-liability-company": book})), io.BytesIO()
     va_fetch(gateway, va_locate(gateway)[1], out)
     read = events(capsys, "va-read")[0]
     assert read["atRowLimit"] == ["Limited liability company"]
@@ -622,3 +624,49 @@ def test_virginia_counts_the_places_of_formation_it_cannot_read(capsys):
     assert seen["unreadPlaces"] == {"Corporation: ELBONIA": 2, "Limited liability company: (empty)": 1}
     assert seen["unreadPlacesTotal"] == 3
     assert "RICHMOND" not in json.dumps(seen)  # never an address
+
+
+def test_virginia_says_when_a_csv_holds_a_full_sheets_rows(capsys, monkeypatch):
+    # The 2026-12-31 trial: the LLC dataset was a CSV of exactly a sheet's rows less its header (1,048,575), saved
+    # from a full sheet and probably cut there. The sheet counts only looked at workbooks, so it passed unflagged.
+    monkeypatch.setattr(bulk_batch13, "XLSX_MAX_ROWS", 3)
+    full = b"LLC-ID,LLC-Name,LLC-Status,LLC-State-Inc\nS0000001,ONE LLC,ACTIVE,VA\nS0000002,TWO LLC,ACTIVE,VA\n"
+    gateway, out = Gateway(va_answers(), va_files(corporation=CORP_ONE, **{"llc-limited-liability-company": full})), io.BytesIO()
+    va_fetch(gateway, va_locate(gateway)[1], out)
+    read = events(capsys, "va-read")[0]
+    assert read["rows"]["Limited liability company"] == 2
+    assert read["atRowLimit"] == ["Limited liability company"]
+    assert read["sheets"]["Limited liability company"] == {"csv": 1, "last sheet full": 1}
+    # one row fewer is not at the limit
+    short = full.rsplit(b"S0000002", 1)[0]
+    gateway, out = Gateway(va_answers(), va_files(corporation=CORP_ONE, **{"llc-limited-liability-company": short})), io.BytesIO()
+    va_fetch(gateway, va_locate(gateway)[1], out)
+    read = events(capsys, "va-read")[0]
+    assert read["atRowLimit"] == [] and read["sheets"]["Limited liability company"] == {"csv": 1, "last sheet full": 0}
+
+
+@pytest.mark.parametrize("state, region, country", [
+    ("VIRGINIA", "VA", "US"), ("New York", "NY", "US"), ("DISTRICT OF COLUMBIA", "DC", "US"), ("VA", "VA", "US"),
+    ("WEST VIRGINIA", "WV", "US"), ("ONTARIO", "ONTARIO", None), ("", None, None)])
+def test_virginia_reads_an_address_state_written_in_words(state, region, country):
+    # The 2026-12-31 trial: 0% of addresses had a country. The files write most states in words ("VIRGINIA"), and
+    # only a two-letter code made an address American. A foreign region is kept as written, with no country.
+    record = VIRGINIA.record({"id": "S1234567", "name": "BLUE RIDGE LLC", "place": "VA", "city": "ROANOKE",
+                              "state": state, "zip": "24011", "_kind": "Limited liability company"})
+    address = record["legalAddress"]
+    assert address.get("region") == region and address.get("country") == country
+
+
+def test_virginia_foreign_entity_with_an_unread_place_keeps_its_country_from_the_address():
+    # The 2026-12-31 trial: 113 entities whose place of formation the mapper can't read had neither a jurisdiction nor
+    # a country, though most have an American address written in words. With the state read, the screen passes them;
+    # one with no address and no readable place is still anomalous.
+    from lc_ingest.repair import Screen
+    row = {"id": "F0278970", "name": "FAR AWAY CORP", "place": "KO", "street1": "1 MAIN ST", "city": "ARLINGTON",
+           "state": "VIRGINIA", "zip": "22201", "_kind": "Corporation"}
+    record = VIRGINIA.record(row)
+    assert "legalJurisdiction" not in record and record["legalAddress"]["country"] == "US"
+    assert Screen(date(2026, 12, 31)).record(record) is not None
+    bare = VIRGINIA.record({**row, "street1": "", "city": "", "state": "", "zip": ""})
+    assert "legalAddress" not in bare
+    assert Screen(date(2026, 12, 31)).record(bare) is None
