@@ -3,6 +3,8 @@
 Redirects are followed here, one hop at a time, each as a new request through
 the gateway, so every hop is checked against the conduct policy. A refusal
 raises Denied with the gateway's rule, and is never retried as something else.
+Two of the gateway's answers are not refusals and are retried like busy
+answers: its own pacing, and a target that never accepted the connection.
 """
 
 from __future__ import annotations
@@ -22,6 +24,10 @@ MAX_REDIRECTS = 5
 RETRY_STATUSES = (429, 502, 503, 504)
 RETRY_WAITS = (5, 15, 30, 60, 120)
 MAX_RETRY_WAIT = 120
+# The gateway's reason when the target never accepted the connection (conduct_proxy.upstream.ConnectTimeout): nothing
+# was sent, so it is retried like a busy answer. A source that is down for longer still fails after the last wait,
+# and its daily hold takes over. Any other upstream error (an answer that timed out, a broken transfer) is not.
+CONNECT_TIMEOUT = "ConnectTimeout"
 CHUNK = 1024 * 1024
 
 
@@ -122,8 +128,8 @@ class Gateway:
                 except (ValueError, AttributeError):
                     reason, trace = "", {}
                 conn.close()
-                if denied == "rate-limited":
-                    raise _Busy(Denied(resp.status, denied, reason), retry_after)
+                if denied == "rate-limited" or (denied == "upstream-error" and reason == CONNECT_TIMEOUT):
+                    raise _Busy(Denied(resp.status, denied, reason, trace), retry_after)
                 raise Denied(resp.status, denied, reason, trace)
             location = resp.getheader("Location")
             if 300 <= resp.status < 400 and location:
