@@ -160,6 +160,55 @@ def test_the_gateways_own_pacing_is_retried_but_other_denials_are_not(gw):
     assert waits == []
 
 
+def test_a_target_that_never_accepted_the_connection_is_retried_then_succeeds(gw):
+    # The gateway answers 502 upstream-error "ConnectTimeout" when the target never accepted the connection: nothing
+    # was sent, so it is retried like a busy answer (a source's first file of the day failed on its first try on
+    # three days running and only the cycle's later retry round fetched it).
+    waits = []
+    calls = {"n": 0}
+    gw._sleep, gw._waits = waits.append, (1, 2, 3)
+    FakeGateway.routes["https://a.test/slow"] = (502, {"X-LC-Denied": "upstream-error"},
+                                                 b'{"reason": "ConnectTimeout"}')
+    original = FakeGateway.do_GET
+
+    def do_get(self):
+        calls["n"] += 1
+        if calls["n"] == 3:
+            FakeGateway.routes["https://a.test/slow"] = (200, {}, b'{"ok": true}')
+        original(self)
+
+    FakeGateway.do_GET = do_get
+    try:
+        assert gw.get_json("https://a.test/slow") == {"ok": True}
+    finally:
+        FakeGateway.do_GET = original
+    assert waits == [1, 2]
+
+
+def test_a_connect_timeout_gives_up_after_the_last_wait_as_the_gateways_refusal(gw):
+    waits = []
+    gw._sleep, gw._waits = waits.append, (1, 1)
+    FakeGateway.routes["https://a.test/down"] = (502, {"X-LC-Denied": "upstream-error"},
+                                                 b'{"reason": "ConnectTimeout"}')
+    with pytest.raises(Denied) as err:
+        gw.download("https://a.test/down", io.BytesIO())
+    assert (err.value.rule, err.value.reason) == ("upstream-error", "ConnectTimeout")
+    assert waits == [1, 1]
+
+
+@pytest.mark.parametrize("reason", ["TimeoutError", "ConnectionResetError", "SSLError", ""])
+def test_other_upstream_errors_are_not_retried(gw, reason):
+    # An answer that timed out after the target accepted (a plain TimeoutError) may mean the request reached it:
+    # only a connection never made is retried here.
+    waits = []
+    gw._sleep, gw._waits = waits.append, (1,)
+    FakeGateway.routes["https://a.test/err"] = (502, {"X-LC-Denied": "upstream-error"},
+                                                json.dumps({"reason": reason}).encode())
+    with pytest.raises(Denied):
+        gw.get_json("https://a.test/err")
+    assert waits == []
+
+
 def test_a_download_shorter_than_the_targets_declared_length_is_incomplete(gw):
     from lc_core.fetch import IncompleteDownload
 
