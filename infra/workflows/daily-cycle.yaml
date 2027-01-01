@@ -58,6 +58,7 @@ main:
         - ingest-nz-charities
         - ingest-gb-oscr
         - ingest-gb-ccni
+        - ingest-gb-fts
         - ingest-gb-govuk
         - ingest-de-or
         - ingest-us-fdic
@@ -277,7 +278,6 @@ main:
           - ingest-us-fl
           - ingest-ro
           - ingest-au-acnc
-          - ingest-gb-fts
           - ingest-va
           steps:
           - trial_run:

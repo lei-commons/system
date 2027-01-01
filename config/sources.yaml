@@ -2672,7 +2672,7 @@ sources:
     # one, else, by design, its identifier in another organisations' register: a short register code (NHS
     # organisations, local authorities: 3 to 6 letters and digits) or a UK provider reference number (UKPRN, 8 digits
     # from 1). The 2026-12-31 trial: PPON 94%, under the check's 95%. The trial counts the numbers matching none.
-    pipeline: {stage: trial, job: ingest-gb-fts, image: ingest-bulk, store: gb-find-a-tender,
+    pipeline: {stage: production, job: ingest-gb-fts, image: ingest-bulk, store: gb-find-a-tender,
                records_as: gb-find-a-tender, label: Find a Tender (UK public bodies), refresh: daily,
                dataset: "Find a Tender service, OCDS release packages",
                attribution: "Contains public sector information licensed under the Open Government Licence v3.0 (Cabinet Office, Find a Tender service).",
