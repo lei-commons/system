@@ -31,6 +31,7 @@ SNAPSHOT_SETTINGS = {
     "prune_grace_days": (int, 0, 30),
     "prune_dry_run": (bool, None, None),
     "read_ahead_shards": (int, 0, 8),
+    "build_processes": (int, 1, 16),
     "keep_monthly_full": (bool, None, None),
 }
 STORAGE_SETTINGS = {
@@ -57,6 +58,7 @@ class SnapshotSettings:
     prune_grace_days: int
     prune_dry_run: bool
     read_ahead_shards: int = 2
+    build_processes: int = 1
     keep_monthly_full: bool = False
 
 
