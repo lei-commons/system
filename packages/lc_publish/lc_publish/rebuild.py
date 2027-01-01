@@ -82,13 +82,14 @@ class DirStore:
 
 
 class BucketStore:
-    """The snapshots bucket itself; files are downloaded one at a time and removed after use."""
+    """The snapshots bucket itself, or what is under ``prefix`` in it; files are downloaded one at a time and removed
+    after use."""
 
-    def __init__(self, bucket, work=None):
-        self.bucket, self.work = bucket, Path(work or tempfile.mkdtemp(prefix="rebuild-"))
+    def __init__(self, bucket, work=None, prefix=""):
+        self.bucket, self.work, self.prefix = bucket, Path(work or tempfile.mkdtemp(prefix="rebuild-")), prefix
 
     def _download(self, name, target):
-        blob = self.bucket.blob(name)
+        blob = self.bucket.blob(self.prefix + name)
         if not blob.exists():
             return None
         target.parent.mkdir(parents=True, exist_ok=True)

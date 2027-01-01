@@ -5,7 +5,8 @@ Nothing in the daily cycle calls this yet. It works beside v2's build (lc_publis
   other shard, so worker processes can run it;
 - ``Writer`` takes those in shard order and writes the day: on a full day every dataset's files; every day the
   changes of each dataset, tomorrow's state, ``manifest.json`` and ``NOTICE.txt``. ``DATASET.json`` and ``LICENSE.txt``
-  are written for every dataset on a full day, and otherwise for those whose records or terms changed that day.
+  are written for every dataset on a full day, and otherwise for those whose records or terms changed that day. The
+  manifest names the latest of them for every dataset, with their checksums.
 
 **Roots.** Anyone can recompute them from the published files. A dataset's rows are in shard order, then ID order. For
 each shard with rows: r = the Merkle root of its rows' leaves, and the node leaf({"shard": n, "root": r}). A file's root,
@@ -389,6 +390,18 @@ class Writer:
         if got.records or got.changes is not None:
             self._add(n, v3.dataset_name(v3.RELATIONSHIPS, source), got)
 
+    def _documents(self, entry: dict) -> list:
+        """Write the dataset's DATASET.json and LICENSE.txt, and return their entries."""
+        texts = {"DATASET.json": _pretty(dataset_json(self.date, entry)), "LICENSE.txt": v3.licence_text(entry["header"])}
+        out = []
+        for title in v3.DOCUMENTS:
+            name = f"{entry['header']['dataset']}/{title}"
+            path = self.out / "day" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(texts[title], encoding="utf-8")
+            out.append({"name": name, "sha256": sha256_file(path), "bytes": path.stat().st_size, "object": f"{self.date}/{name}"})
+        return out
+
     def finish(self, v2_root: str) -> dict:
         """Close the files, and write the manifest, the headers and the state, which belongs to the day's v2 state."""
         if self.last != self.shards - 1:
@@ -401,6 +414,10 @@ class Writer:
                 file.close()
             if dataset.records or dataset.changes:  # emptied today: listed once more, with what was deleted
                 entries.append(dataset.entry(self.date, before.get(name)))
+        for d in entries:
+            name = d["header"]["dataset"]
+            d["documents"] = (self._documents(d) if self.full or d["lastChanged"] == self.date
+                              else before[name]["documents"])
         by_kind, by_source, by_class = Counter(), Counter(), Counter()
         for d in entries:
             by_kind[d["header"]["kind"]] += d["records"]
@@ -418,12 +435,6 @@ class Writer:
             "layout": {"targetRecords": self.settings.part_target_records, "shards": self.shards,
                        "datasets": {name: d.of for name, d in sorted(self.datasets.items()) if d.records}},
             "settings": {"fullEveryDays": self.settings.full_every_days}})
-        for d in entries:
-            if self.full or d["lastChanged"] == self.date:
-                folder = self.out / "day" / d["header"]["dataset"]
-                folder.mkdir(parents=True, exist_ok=True)
-                (folder / "DATASET.json").write_text(_pretty(dataset_json(self.date, d)), encoding="utf-8")
-                (folder / "LICENSE.txt").write_text(v3.licence_text(d["header"]), encoding="utf-8")
         (self.out / "NOTICE.txt").write_text(notice(manifest), encoding="utf-8")
         for writer in self._state.values():
             writer.close()

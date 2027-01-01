@@ -105,14 +105,15 @@ class TooFar(FormatError):
     """The walk passed its limit before reaching where it was going."""
 
 
-def back_to(read_manifest, manifest: dict, stop, limit: int = None) -> list:
+def back_to(read_manifest, manifest: dict, stop, limit: int = None, check=check_manifest) -> list:
     """Walk ``base`` links from ``manifest`` until ``stop(m)`` is true; return the walk, oldest first.
 
-    ``read_manifest(date)`` returns that day's manifest or None. Raises FormatError if the
+    ``read_manifest(date)`` returns that day's manifest or None; ``check`` checks each one (v2's checks, unless the
+    chain is of another version). Raises FormatError if the
     chain breaks before ``stop`` is reached (a missing day, a root that doesn't match), and
     TooFar if more than ``limit`` steps back would be needed.
     """
-    walk = [check_manifest(manifest)]
+    walk = [check(manifest)]
     seen = {manifest["date"]}
     while not stop(walk[-1]):
         if limit is not None and len(walk) > limit:
@@ -123,7 +124,7 @@ def back_to(read_manifest, manifest: dict, stop, limit: int = None) -> list:
         previous = read_manifest(base["date"])
         if previous is None:
             raise FormatError(f"manifest for {base['date']} is missing")
-        check_manifest(previous)
+        check(previous)
         if previous["snapshotRoot"] != base["snapshotRoot"]:
             raise FormatError(f"{base['date']}'s root doesn't match what {walk[-1]['date']} names as its base")
         if previous["date"] in seen:
@@ -133,10 +134,10 @@ def back_to(read_manifest, manifest: dict, stop, limit: int = None) -> list:
     return list(reversed(walk))
 
 
-def from_anchor(read_manifest, manifest: dict) -> list:
+def from_anchor(read_manifest, manifest: dict, check=check_manifest) -> list:
     """[anchor full snapshot, the changes days after it ..., manifest]."""
     walk = back_to(read_manifest, manifest, lambda m: m["kind"] == "full" and m["date"] == manifest["anchor"]
-                   or m["date"] < manifest["anchor"])
+                   or m["date"] < manifest["anchor"], check=check)
     if walk[0]["kind"] != "full" or walk[0]["date"] != manifest["anchor"]:
         raise FormatError(f"{manifest['date']}'s anchor {manifest['anchor']} isn't in its chain")
     return walk

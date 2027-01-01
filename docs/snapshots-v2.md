@@ -257,8 +257,9 @@ change (load version 6 stays).
 Licence pass-through phase 2 (docs repository, `04-designs/licence-phase-2-plan.md`) publishes each source's data as its
 own dataset under its own licence. Its format (`lc_core.snapshot_v3`), the split of an entity into one part per source
 with lei-commons's links (`lc_publish.split`) and the writer of a day's datasets, changes and state
-(`lc_publish.datasets`, which also says how the roots are computed) are in the code with their tests. Nothing in the daily cycle
-uses them yet: v2, described here, is what is built, loaded and released.
+(`lc_publish.datasets`, which also says how the roots are computed) are in the code with their tests. So are its rebuild, one
+dataset at a time, its light check, and the proof that its parts put back together are exactly v2's records
+(`lc_publish.rebuild_v3`). Nothing in the daily cycle or the nightly verify uses them yet: v2, described here, is what is built, loaded and released.
 
 ## Compatibility
 

@@ -86,12 +86,17 @@ def test_the_files_metadata_is_the_header_and_nothing_that_changes_daily():
         v3.read_metadata({b"other": b"{}"})
 
 
+def documents(name, day="2027-01-10"):
+    return [{"name": f"{name}/{title}", "object": f"{day}/{name}/{title}"} for title in v3.DOCUMENTS]
+
+
 def manifest():
     """Companies House has 10 records, GLEIF 4 of them and one more; one old GLEIF ID merged."""
     def dataset(head, *counts):
         return {"header": head, "records": sum(counts), "files": [
             {"name": v3.file_name(head["dataset"], i, len(counts)), "records": n, "object": f"parts/{i:064x}.parquet"}
-            for i, n in enumerate(counts)], "changes": {"files": [], "added": 0, "changed": 0, "deleted": 0}}
+            for i, n in enumerate(counts)], "changes": {"files": [], "added": 0, "changed": 0, "deleted": 0},
+                "lastChanged": "2027-01-10", "documents": documents(head["dataset"])}
 
     gleif = {"id": "gleif", "publisher": "GLEIF"}
     return {"schemaVersion": 3, "date": "2027-01-10", "kind": "full", "anchor": "2027-01-10", "base": None,
@@ -166,13 +171,28 @@ def test_a_datasets_change_files_are_checked():
 
 def test_an_empty_dataset_is_listed_only_on_the_day_it_was_emptied():
     m = manifest()
-    empty = {**m["datasets"][0], "header": header(country="IE"), "records": 0, "files": []}
+    empty = {**m["datasets"][0], "header": header(country="IE"), "records": 0, "files": [],
+             "documents": documents("IE/gb-coh")}
     m["datasets"].insert(3, empty)
     with pytest.raises(FormatError, match="no records and no changes"):
         v3.check_manifest(m)
     name = v3.change_file_name("IE/gb-coh", 0)
     empty["changes"] = {"files": [{"name": name, "records": 1, "object": f"{m['date']}/{name}"}], "deleted": 1}
     assert v3.check_manifest(m)
+
+
+def test_a_dataset_needs_its_licence_file():
+    m = manifest()
+    for wrong in ([], m["datasets"][0]["documents"][:1], documents("GB/gleif")):
+        m["datasets"][0]["documents"] = wrong
+        with pytest.raises(FormatError, match="it needs DATASET.json and LICENSE.txt"):
+            v3.check_manifest(m)
+    m["datasets"][0]["documents"] = documents("GB/gb-coh", "2027-01-09")  # older than its last change
+    with pytest.raises(FormatError, match="bad object"):
+        v3.check_manifest(m)
+    m["datasets"][0] |= {"documents": documents("GB/gb-coh"), "lastChanged": "2027-01-11"}
+    with pytest.raises(FormatError, match="bad lastChanged"):
+        v3.check_manifest(m)
 
 
 def test_a_changes_day_needs_a_base_and_an_earlier_full_snapshot():
