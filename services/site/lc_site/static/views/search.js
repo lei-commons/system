@@ -71,6 +71,7 @@ export async function render(root, _arg, params) {
   const q = params.get("q") || "";
   const meta = await api("/api/v1/meta").catch(() => null);
   const hero = h("section", { class: "hero" }, h("div", { class: "wrap" },
+    h("span", { class: "logo", role: "img", "aria-label": "lei-commons" }),
     h("h1", {}, "Every legal entity, one open directory."),
     h("p", { class: "lede" }, "Search companies, funds and their ownership across GLEIF and national registers."),
     searchBox({ value: q, placeholder: "Company name, LEI, directory ID or registration number", autofocus: !q,

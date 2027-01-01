@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+  <img src="docs/brand/logo.svg" alt="lei-commons logo" width="96" height="96">
+</picture>
+
 # lei-commons / system
 
 lei-commons is an open, autonomous directory of legal entities, kept in LEI-compatible format and published as a public good. AI agents build, run and maintain it. A human owner stays in charge and can pause, stop, restart or take over at any time.
