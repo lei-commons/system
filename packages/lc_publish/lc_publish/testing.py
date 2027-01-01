@@ -109,6 +109,31 @@ def did(i):
     return f"LECOZZ{i:012d}XX"
 
 
+class MemoryReaders:
+    """A stand-in for lc_publish.workers.BucketReaders over records in memory ({source ID: {directory ID: record}}): it
+    can be sent to a worker process, which opens its own copy. ``fail_shard`` makes reading that shard fail."""
+
+    def __init__(self, records_by_source: dict, fail_shard: int = None):
+        self.records_by_source, self.fail_shard = copy.deepcopy(records_by_source), fail_shard
+
+    def open(self) -> dict:
+        from .shards import shard_of
+
+        by_shard = {sid: {} for sid in self.records_by_source}
+        for sid, records in self.records_by_source.items():
+            for rid, record in records.items():
+                by_shard[sid].setdefault(shard_of(rid), {})[rid] = record
+
+        def reader(sid):
+            def read(n):
+                if n == self.fail_shard:
+                    raise OSError(f"shard {n} can't be read")
+                return dict(by_shard[sid].get(n, {}))
+            return read
+
+        return {sid: reader(sid) for sid in by_shard}
+
+
 class World:
     """Three sources and some relationships, changing a little each day."""
 

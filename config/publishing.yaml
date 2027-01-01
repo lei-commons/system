@@ -18,6 +18,10 @@ snapshots:
   prune_dry_run: false          # true: log what pruning would delete, delete nothing
   keep_monthly_full: true       # keep the first full snapshot of each month for good (its URLs stay valid; docs/dedi.md)
   read_ahead_shards: 2         # the build downloads this many shards ahead while it works on one (0 = none); 0 to 8
+  # The build works on this many shards at a time, each in its own process (1 = one process, as before). The job has 8
+  # CPUs and 32 GB, which also holds the day's files. Each process holds one shard (1/256 of the records), about 2 GB
+  # at 97M records, so 4 to start with; the timings event gives the memory used (worker_peak_mb, peak_mb). 1 to 16.
+  build_processes: 4
 
 storage:
   # The data bucket is versioned too: every overwrite of an ingestion shard keeps the old

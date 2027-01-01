@@ -23,8 +23,7 @@ from urllib.parse import urlsplit
 import pyarrow as pa
 import pyarrow.parquet as pq
 from lc_core.snapshot_format import (CHANGES_KIND, ENTITY_KIND, RELATIONSHIP_CHANGES_KIND, RELATIONSHIP_GROUP,
-                                     RELATIONSHIP_KIND, SCHEMA_VERSION, SHARDS, days_between, group_of, part_name,
-                                     parts_for)
+                                     RELATIONSHIP_KIND, SCHEMA_VERSION, SHARDS, days_between, part_name, parts_for)
 
 from lc_core import tombstone
 from lc_core.attribution import record_url
@@ -191,16 +190,23 @@ class StateReader:
     file. A shard asked for out of order falls back to a filtered read of the whole file.
     """
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, one_pass: bool = True):
         self.path = path
         pq.ParquetFile(path)  # unreadable: fail now, before anything is built from it
+        self._batches = None  # the one pass: an iterator over record batches
+        self._pending = None  # rows read past the shard last returned: (shards, ids, hashes)
+        self._last = -1
+        if not one_pass:  # a worker process builds only some of the shards: it reads just those
+            self._in_order = False
+            return
         import pyarrow.compute as pc
 
         column = pq.read_table(path, columns=["shard"]).column("shard")
         self._in_order = len(column) < 2 or pc.all(pc.greater_equal(column[1:], column[:-1])).as_py()
-        self._batches = None  # the one pass: an iterator over record batches
-        self._pending = None  # rows read past the shard last returned: (shards, ids, hashes)
-        self._last = -1
+
+    def restart(self):
+        """Ready for another pass over the shards, from the first."""
+        self._batches, self._pending, self._last = None, None, -1
 
     def _filtered(self, n: int) -> dict:
         table = pq.read_table(self.path, filters=[("shard", "=", n)], columns=["id", "h"])
@@ -274,21 +280,24 @@ class _ChangeWriter:
 
 
 class _Parts:
-    """The parts of one kind (entities or relationships): a writer, a streaming root and a count per part."""
+    """The parts of one kind (entities or relationships): a streaming root and a count per part and, when the day
+    publishes its parts (``write``), a Parquet writer each."""
 
-    def __init__(self, directory: Path, schema):
-        self.directory, self.schema = directory, schema
+    def __init__(self, directory: Path, schema, write: bool = True):
+        self.directory, self.schema, self.write = directory, schema, write
         self.writers, self.roots, self.records, self.info = {}, {}, Counter(), {}
 
-    def add(self, name: str, rows: list, leaves: list, info: dict):
-        if name not in self.writers:
-            self.writers[name] = pq.ParquetWriter(self.directory / name, self.schema, compression="zstd")
-            self.roots[name] = StreamingRoot()
-            self.info[name] = info
-        self.writers[name].write_table(_table(rows, self.schema))
+    def add(self, name: str, info: dict, rows: int, leaves, table=None):
+        """One shard's rows of a part: their number, their leaves in order and, to write them, their table."""
+        if name not in self.roots:
+            self.roots[name], self.info[name] = StreamingRoot(), info
+            if self.write:
+                self.writers[name] = pq.ParquetWriter(self.directory / name, self.schema, compression="zstd")
+        if self.write:
+            self.writers[name].write_table(table)
         for h in leaves:
             self.roots[name].add(h)
-        self.records[name] += len(rows)
+        self.records[name] += rows
 
     def close(self):
         for writer in self.writers.values():
@@ -296,7 +305,7 @@ class _Parts:
 
     def entries(self) -> list:
         return [{"name": name, **self.info[name], "records": self.records[name], "root": self.roots[name].hexdigest()}
-                for name in sorted(self.writers)]
+                for name in sorted(self.roots)]
 
 
 def plan(date: str, previous: dict | None, settings, force_full: str = None, shards: int = SHARDS) -> dict:
@@ -350,22 +359,49 @@ def _read_ahead(readers: dict, shards: int, depth: int):
 
 def build_sharded(readers: dict, out: Path, date: str, *, settings, previous: dict = None, state: dict = None,
                   relationships=None, decision_log=None, shards: int = SHARDS, force_full: str = None,
-                  timings: dict = None) -> dict:
+                  timings: dict = None, opener=None) -> dict:
     """Build the day into ``out`` and return its manifest.
 
     ``readers`` maps a source id to ``read(n)``, its records in shard n. ``previous`` is the last
     published v2 manifest and ``state`` its {kind: StateReader}; with neither, the day is a full
-    snapshot with no base. ``out`` gets: parts/ (every part), day/ (the change files),
+    snapshot with no base. ``out`` gets: parts/ (a full day's parts), day/ (the change files),
     state/ (tomorrow's state), manifest.json and NOTICE.txt.
+
+    With ``opener`` (lc_publish.workers.BucketReaders), the shards are built in ``settings.build_processes``
+    worker processes that open the sources themselves; the day is the same, byte for byte.
+
+    A day planned as changes only doesn't write its parts, only computes their roots. Should its changes turn out
+    to be more than ``full_when_changes_exceed`` of the records, it is built once more with its parts, as a full
+    snapshot.
     """
     if (previous is None) != (state is None):
         raise ValueError("previous and state go together")
     decided = plan(date, previous, settings, force_full, shards)
+    spent = Counter()  # seconds per stage and the peak memory, for the job's timings event (never in the manifest)
+    options = dict(settings=settings, previous=previous, state=state, relationships=relationships,
+                   decision_log=decision_log, shards=shards, opener=opener, spent=spent)
+    manifest = _build(readers, out, date, decided, **options)
+    if manifest is None:  # a changes day with too many changes
+        for reader in (state or {}).values():
+            reader.restart()
+        manifest = _build(readers, out, date, decided, write_parts=True, **options)
+    if timings is not None:
+        timings.update({k: round(v) for k, v in spent.items()})
+    return manifest
+
+
+def _build(readers, out, date, decided, *, settings, previous, state, relationships, decision_log, shards, opener, spent,
+           write_parts=None):
+    """One pass over every shard; None if the day must be built again with its parts (see build_sharded)."""
+    from .workers import diff_rows, peak_mb, results, split_leaves, state_table
+
     layout = decided["layout"]
+    write_parts = decided["kind"] == "full" if write_parts is None else write_parts
     for sub in ("parts", "day", "state"):
         shutil.rmtree(out / sub, ignore_errors=True)
         (out / sub).mkdir(parents=True, exist_ok=True)
-    parts = {ENTITY_KIND: _Parts(out / "parts", ENTITY_SCHEMA), RELATIONSHIP_KIND: _Parts(out / "parts", RELATIONSHIP_SCHEMA)}
+    parts = {ENTITY_KIND: _Parts(out / "parts", ENTITY_SCHEMA, write_parts),
+             RELATIONSHIP_KIND: _Parts(out / "parts", RELATIONSHIP_SCHEMA, write_parts)}
     changes = {ENTITY_KIND: _ChangeWriter(out / "day", "changes", CHANGES_KIND, CHANGE_SCHEMA, settings.change_file_max_rows),
                RELATIONSHIP_KIND: _ChangeWriter(out / "day", "relationship-changes", RELATIONSHIP_CHANGES_KIND,
                                                 RELATIONSHIP_CHANGE_SCHEMA, settings.change_file_max_rows)}
@@ -373,90 +409,54 @@ def build_sharded(readers: dict, out: Path, date: str, *, settings, previous: di
                      for kind, name in STATE_FILES.items()}
     counted = Counter()
     registered = sources()
-    order = [s["id"] for s in registered]
-    by_id = {s["id"]: s for s in registered}
     per_source = {s["id"]: 0 for s in registered}
     stats = {"byCountry": Counter(), "bySources": Counter(), "byStatus": Counter(), "byStatusCategory": Counter(),
              "unmappedStatus": Counter(), "relationshipTypes": Counter()}
     lei_to_id = {}
     total = shared = resolved = 0
 
-    def diff(kind, n, rows, key, leaves):
-        """This shard's changes against the previous state, and its new state."""
-        old = state[kind].shard(n) if state else None
-        out_rows, ids, hashes = [], [], []
-        for row, h in zip(rows, leaves):
-            rid = row[key]
-            ids.append(rid)
-            hashes.append(h[:16])
-            if old is None:
-                continue
-            before = old.pop(rid, None)
-            if before is None:
-                out_rows.append({"op": "add", **row})
-                counted[(kind, "add")] += 1
-            elif before != h[:16]:
-                out_rows.append({"op": "change", **row})
-                counted[(kind, "change")] += 1
-        for rid in (old or {}):
-            out_rows.append({"op": "delete", key: rid})
-            counted[(kind, "delete")] += 1
-        if out_rows:
-            out_rows.sort(key=lambda r: r[key])
-            changes[kind].write(out_rows)
-        if ids:
-            state_writers[kind].write_table(pa.table({"shard": [n] * len(ids), "id": ids, "h": hashes}, schema=STATE_SCHEMA))
+    def record_changes(kind, rows, ops, table):
+        """A shard's changes into the day's change files, and its part of tomorrow's state."""
+        for op, n in ops.items():
+            counted[(kind, op)] += n
+        if rows:
+            changes[kind].write(rows)
+        if table is not None:
+            state_writers[kind].write_table(table)
 
     import time
 
     clock = time.monotonic
-    spent = Counter()  # seconds per stage, for the job's timings event (never in the manifest)
     depth = getattr(settings, "read_ahead_shards", 0)
     try:
-        shards_in = _read_ahead(readers, shards, depth)
-        while True:
+        mark = clock()
+        for shard in results(readers, shards, layout=layout, state=state[ENTITY_KIND] if state else None,
+                             tables=write_parts, depth=depth, processes=getattr(settings, "build_processes", 1),
+                             opener=opener):
+            spent["wait_s"] += clock() - mark  # with worker processes: how long this process waited for the next shard
             mark = clock()
-            got = next(shards_in, None)
-            spent["read_s"] += clock() - mark
-            if got is None:
-                break
-            n, shard = got
+            spent.update(shard.spent)
+            spent["worker_peak_mb"] = max(spent["worker_peak_mb"], shard.worker_peak_mb)
+            for sid, n in shard.per_source.items():
+                per_source[sid] += n
+            for name, values in shard.stats.items():
+                stats[name].update(values)
+            lei_to_id.update(shard.leis)
+            total += shard.records
+            shared += shard.shared
+            for name, (info, rows, leaves, table) in shard.parts.items():
+                parts[ENTITY_KIND].add(name, info, rows, split_leaves(leaves), table)
+            record_changes(ENTITY_KIND, shard.changes, shard.counted, shard.state)
+            spent["write_s"] += clock() - mark
             mark = clock()
-            for sid, records in shard.items():
-                per_source[sid] += len(records)
-            merged = merge(shard, order, unmapped=stats["unmappedStatus"])
-            rows = [entity_row(merged[d], by_id) for d in sorted(merged)]
-            del shard, merged
-            spent["rows_s"] += clock() - mark
-            mark = clock()
-            leaves = [leaf(r) for r in rows]
-            spent["leaf_s"] += clock() - mark
-            mark = clock()
-            part_rows, part_leaves, part_info = defaultdict(list), defaultdict(list), {}
-            for row, h in zip(rows, leaves):
-                if row["lei"]:
-                    lei_to_id[row["lei"]] = row["directoryId"]
-                shared += "," in row["sources"]
-                group = group_of(row["country"], row["sources"])
-                of = layout.get(group, 1)
-                name = part_name(group, n % of, of)
-                part_rows[name].append(row)
-                part_leaves[name].append(h)
-                part_info.setdefault(name, {"kind": ENTITY_KIND, "group": group, "country": row["country"],
-                                            "sources": row["sources"].split(","), "part": n % of, "of": of})
-                stats["byCountry"][row["country"]] += 1
-                stats["bySources"][row["sources"]] += 1
-                stats["byStatus"][row["legalStatus"]] += 1
-                stats["byStatusCategory"][row["statusCategory"]] += 1
-            for name in sorted(part_rows):
-                parts[ENTITY_KIND].add(name, part_rows[name], part_leaves[name], part_info[name])
-            total += len(rows)
-            spent["parts_s"] += clock() - mark
-            mark = clock()
-            diff(ENTITY_KIND, n, rows, "directoryId", leaves)
-            spent["diff_s"] += clock() - mark
         rel_total = 0
         mark = clock()
+
+        def relationship_changes(n, rows, leaves):
+            old = state[RELATIONSHIP_KIND].shard(n) if state else None
+            changed, ops = diff_rows(rows, "relationshipId", leaves, old)
+            record_changes(RELATIONSHIP_KIND, changed, ops, state_table(n, rows, "relationshipId", leaves))
+
         if relationships is not None:
             of = layout.get(RELATIONSHIP_GROUP, 1)
             for n, got in _read_ahead({"r": relationships}, shards, depth):
@@ -464,16 +464,17 @@ def build_sharded(readers: dict, out: Path, date: str, *, settings, previous: di
                 rows = [relationship_row(k, records[k], lei_to_id) for k in sorted(records)]
                 leaves = [leaf(r) for r in rows]
                 if rows:
-                    parts[RELATIONSHIP_KIND].add(part_name(RELATIONSHIP_GROUP, n % of, of), rows, leaves,
-                                                 {"kind": RELATIONSHIP_KIND, "group": RELATIONSHIP_GROUP, "part": n % of, "of": of})
+                    parts[RELATIONSHIP_KIND].add(part_name(RELATIONSHIP_GROUP, n % of, of),
+                                                 {"kind": RELATIONSHIP_KIND, "group": RELATIONSHIP_GROUP, "part": n % of, "of": of},
+                                                 len(rows), leaves, _table(rows, RELATIONSHIP_SCHEMA) if write_parts else None)
                 for r in rows:
                     resolved += bool(r["startId"] and r["endId"])
                     stats["relationshipTypes"][r["relationshipType"]] += 1
                 rel_total += len(rows)
-                diff(RELATIONSHIP_KIND, n, rows, "relationshipId", leaves)
+                relationship_changes(n, rows, leaves)
         elif state:  # no relationships today: every one from yesterday is deleted
             for n in range(shards):
-                diff(RELATIONSHIP_KIND, n, [], "relationshipId", [])
+                relationship_changes(n, [], [])
         spent["relationships_s"] += clock() - mark
     finally:
         for p in parts.values():
@@ -487,6 +488,8 @@ def build_sharded(readers: dict, out: Path, date: str, *, settings, previous: di
     kind, why = decided["kind"], decided["why"]
     if kind == "changes" and change_total > settings.full_when_changes_exceed * max(1, total + rel_total):
         kind, why = "full", f"{change_total} changes exceed {settings.full_when_changes_exceed:.0%} of the records"
+        if not write_parts:  # its parts are needed after all
+            return None
     files = []
     if kind == "full":
         for p in part_entries:
@@ -498,9 +501,6 @@ def build_sharded(readers: dict, out: Path, date: str, *, settings, previous: di
     for c in change_files:
         c["object"] = f"{date}/{c['name']}"
         files.append(dict(c))
-    if kind != "full":  # only the changes are published today; the parts' roots stay in the manifest
-        for p in part_entries:
-            (out / "parts" / p["name"]).unlink()
     manifest = {
         "schemaVersion": SCHEMA_VERSION,
         "date": date,
@@ -543,8 +543,7 @@ def build_sharded(readers: dict, out: Path, date: str, *, settings, previous: di
         {"date": date, "snapshotRoot": manifest["snapshotRoot"], "schemaVersion": SCHEMA_VERSION,
          "files": {name: sha256_file(out / "state" / name) for name in STATE_FILES.values()}}, indent=2) + "\n")
     spent["finish_s"] += clock() - mark
-    if timings is not None:
-        timings.update({k: round(v) for k, v in spent.items()})
+    spent["peak_mb"] = peak_mb()
     return manifest
 
 
