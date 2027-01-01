@@ -33,6 +33,7 @@ NORMALISED = "normalised"
 METADATA_KEY = b"lei-commons"  # the Parquet key-value metadata entry holding file_header, as JSON
 COUNTRY = re.compile(r"^[A-Z]{2}$")
 FILE = re.compile(r"^(?P<dataset>(?:[A-Z]{2}|relationships)/[a-z0-9][a-z0-9-]*)/part-(?P<part>\d{4})-of-(?P<of>\d{4})\.parquet$")
+CHANGE_FILE = re.compile(r"^(?P<dataset>(?:[A-Z]{2}|relationships)/[a-z0-9][a-z0-9-]*)/changes-\d{4}\.parquet$")
 
 
 def dataset_name(kind: str, source: str, country: str = None) -> str:
@@ -65,6 +66,18 @@ def file_name(dataset: str, part: int, of: int) -> str:
     name = f"{dataset}/part-{part + 1:04d}-of-{of:04d}.parquet"
     if not FILE.match(name):
         raise FormatError(f"bad file name {name}")
+    return name
+
+
+def change_file_name(dataset: str, number: int) -> str:
+    """A dataset's change file of a day, from 0.
+
+    >>> change_file_name("GB/gb-coh", 0)
+    'GB/gb-coh/changes-0001.parquet'
+    """
+    name = f"{dataset}/changes-{number + 1:04d}.parquet"
+    if not CHANGE_FILE.match(name):
+        raise FormatError(f"bad change file name {name}")
     return name
 
 
@@ -139,6 +152,24 @@ def licence_text(header: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _check_changes(date: str, name: str, d: dict):
+    changes, before = d.get("changes") or {}, ""
+    files = changes.get("files") or []
+    for f in files:
+        found = CHANGE_FILE.match(f.get("name", ""))
+        if not found or found["dataset"] != name:
+            raise FormatError(f"dataset {name}: bad change file name {f.get('name')!r}")
+        if f["name"] <= before:
+            raise FormatError(f"dataset {name}: change file {f['name']} is repeated or out of order")
+        before = f["name"]
+        if f.get("object") != f"{date}/{f['name']}":
+            raise FormatError(f"dataset {name}: bad object for {f['name']}")
+    if sum(f["records"] for f in files) != sum(changes.get(k, 0) for k in ("added", "changed", "deleted")):
+        raise FormatError(f"dataset {name}: its change files don't add up to its changes")
+    if not d["records"] and not files:
+        raise FormatError(f"dataset {name} has no records and no changes")
+
+
 def check_manifest(m: dict) -> dict:
     """Structural checks of a v3 manifest, its counts included; raises FormatError. (Roots are checked where they are
     computed, in lc_publish.)"""
@@ -179,6 +210,7 @@ def check_manifest(m: dict) -> dict:
                 raise FormatError(f"full snapshot file without an object: {f['name']}")
         if sum(f["records"] for f in d.get("files") or []) != d.get("records"):
             raise FormatError(f"dataset {name}: its files don't add up to its records")
+        _check_changes(m["date"], name, d)
         counts[header["kind"]] += d["records"]
     linked = m["linked"]  # every part is one entity, except that a linked record's parts are one together
     if counts[ENTITIES] - linked["parts"] + linked["records"] != m["records"]:
