@@ -2668,11 +2668,17 @@ sources:
     # last run and api.backfill_days_per_run days further back, until api.first_day, in pages of 100 (at most
     # api.max_pages). A party with a Companies House or charity number is skipped (that register's record is the
     # entity; no guessed merge, Article 4). Contact points and connected persons are never read.
+    # number_schemes (docs/source-trials.md item 6): a party's number is its procurement number (PPON) when it has
+    # one, else, by design, its identifier in another organisations' register: a short register code (NHS
+    # organisations, local authorities: 3 to 6 letters and digits) or a UK provider reference number (UKPRN, 8 digits
+    # from 1). The 2026-12-31 trial: PPON 94%, under the check's 95%. The trial counts the numbers matching none.
     pipeline: {stage: trial, job: ingest-gb-fts, image: ingest-bulk, store: gb-find-a-tender,
                records_as: gb-find-a-tender, label: Find a Tender (UK public bodies), refresh: daily,
                dataset: "Find a Tender service, OCDS release packages",
                attribution: "Contains public sector information licensed under the Open Government Licence v3.0 (Cabinet Office, Find a Tender service).",
-               api: {backfill_days_per_run: 7, first_day: "2021-01-01", max_pages: 400}}
+               api: {backfill_days_per_run: 7, first_day: "2021-01-01", max_pages: 400},
+               number_schemes: {"PPON": '[A-Z]{4}-\d{4}-[A-Z]{4}', "register code": '[A-Z0-9]{3,6}',
+                                "UKPRN": '1\d{7}'}}
 
   - id: gb-govuk-orgs
     name: "GOV.UK organisations (Government Digital Service)"
@@ -2919,10 +2925,14 @@ sources:
     # Built 2026-12-27 on trial: lc_ingest.bulk_batch13 VIRGINIA. The owner chose the open-data portal on 2026-12-28 (the
     # CIS download page serves a program only its menu): the corporation, LLC, LP and business trust datasets (never
     # officers, agents or general partnerships), labelled as of their files' dates.
+    # number_schemes (docs/source-trials.md item 6): the SCC's entity ID is, by design, either 8 digits or a letter and
+    # 7 digits, in every one of the four datasets (2026-12-31 trial: 44% and 56% of the numbers; per dataset, from 53%
+    # to 86% for one shape), so no single shape reaches 95%. The trial counts the numbers matching neither.
     pipeline: {stage: trial, job: ingest-va, image: ingest-bulk, store: us-va-scc, records_as: us-va-scc,
                label: Virginia State Corporation Commission, refresh: weekly,
                dataset: "Virginia Open Data Portal: SCC corporation, LLC, limited partnership and business trust datasets",
-               attribution: "Source: Virginia State Corporation Commission, business entity datasets on the Virginia Open Data Portal."}
+               attribution: "Source: Virginia State Corporation Commission, business entity datasets on the Virginia Open Data Portal.",
+               number_schemes: {"SCC ID, digits": '\d{8}', "SCC ID, letter and digits": '[A-Z]\d{7}'}}
 
   - id: us-ak-corps
     name: "Alaska Division of Corporations corporations directory"
