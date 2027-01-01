@@ -30,6 +30,7 @@ KINDS = (ENTITIES, LINKS, RELATIONSHIPS)
 SCHEMAS = {ENTITIES: "lei-commons/part-normalised/v3", LINKS: "lei-commons/links/v3",
            RELATIONSHIPS: "lei-commons/relationships/v3"}
 NORMALISED = "normalised"
+DOCUMENTS = ("DATASET.json", "LICENSE.txt")  # published beside each dataset's files
 METADATA_KEY = b"lei-commons"  # the Parquet key-value metadata entry holding file_header, as JSON
 COUNTRY = re.compile(r"^[A-Z]{2}$")
 FILE = re.compile(r"^(?P<dataset>(?:[A-Z]{2}|relationships)/[a-z0-9][a-z0-9-]*)/part-(?P<part>\d{4})-of-(?P<of>\d{4})\.parquet$")
@@ -170,6 +171,20 @@ def _check_changes(date: str, name: str, d: dict):
         raise FormatError(f"dataset {name} has no records and no changes")
 
 
+def _check_documents(m: dict, name: str, d: dict):
+    """DATASET.json and LICENSE.txt, as last published: that day, or an earlier one since the full snapshot."""
+    documents = d.get("documents") or []
+    if [f.get("name") for f in documents] != [f"{name}/{title}" for title in DOCUMENTS]:
+        raise FormatError(f"dataset {name}: it needs {' and '.join(DOCUMENTS)}")
+    changed = d.get("lastChanged") or ""
+    if not DATE.match(changed) or changed > m["date"]:
+        raise FormatError(f"dataset {name}: bad lastChanged {changed!r}")
+    for f in documents:
+        day = f.get("object", "").split("/", 1)[0]
+        if f.get("object") != f"{day}/{f['name']}" or not DATE.match(day) or not max(m["anchor"], changed) <= day <= m["date"]:
+            raise FormatError(f"dataset {name}: bad object for {f['name']}")
+
+
 def check_manifest(m: dict) -> dict:
     """Structural checks of a v3 manifest, its counts included; raises FormatError. (Roots are checked where they are
     computed, in lc_publish.)"""
@@ -211,6 +226,7 @@ def check_manifest(m: dict) -> dict:
         if sum(f["records"] for f in d.get("files") or []) != d.get("records"):
             raise FormatError(f"dataset {name}: its files don't add up to its records")
         _check_changes(m["date"], name, d)
+        _check_documents(m, name, d)
         counts[header["kind"]] += d["records"]
     linked = m["linked"]  # every part is one entity, except that a linked record's parts are one together
     if counts[ENTITIES] - linked["parts"] + linked["records"] != m["records"]:
