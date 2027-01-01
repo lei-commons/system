@@ -183,6 +183,24 @@ def test_the_logo_and_the_footer():
     assert "/static/nfh-logo.svg" in static_files()
 
 
+def test_the_lei_commons_logo():
+    from lc_site.server import static_files
+
+    root = Path(__file__).resolve().parents[3]
+    static = root / "services" / "site" / "lc_site" / "static"
+    html, css = ((static / n).read_text() for n in ("index.html", "app.css"))
+    for name in ("logo.svg", "logo-dark.svg"):
+        logo = (static / name).read_bytes()
+        assert logo == (root / "docs" / "brand" / name).read_bytes(), name  # one logo, in two places
+        for bad in (b"<script", b"href", b"url(", b"<style", b"<image", b"<foreignObject", b" on"):
+            assert bad not in logo, bad
+        assert f"/static/{name}" in static_files()
+        assert f'rel="icon" type="image/svg+xml" href="/static/{name}"' in html
+    assert css.count('--logo: url("/static/logo.svg")') == 1  # the light theme
+    assert css.count('--logo: url("/static/logo-dark.svg")') == 2  # dark, by the system's setting and by the button
+    assert '<span class="logo brand-mark" aria-hidden="true"></span>lei-commons</a>' in html
+
+
 def test_before_the_admin_backend_exists_admin_paths_are_checked_like_the_rest():
     srv, call = serve("")
     try:

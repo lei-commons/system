@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>lei-commons</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/svg+xml" href="/static/logo-dark.svg" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="/static/app.css">
 <script type="module" src="/static/app.js"></script>
 </head>
@@ -11,7 +13,7 @@
 <header class="topbar">
   <!-- Networks For Humanity's wordmark (static/nfh-logo.svg, drawn in the text colour so it reads in both themes). -->
   <span class="nfh-logo" role="img" aria-label="Networks For Humanity" title="Networks For Humanity"></span>
-  <a class="brand" href="#/"><span class="brand-mark"></span>lei-commons</a>
+  <a class="brand" href="#/"><span class="logo brand-mark" aria-hidden="true"></span>lei-commons</a>
   <!-- data-area="admin": the admin area (/admin/), which asks for a recent 2-step sign-in first. One tab, shown only
        to an admin (app.js asks /api/v1/me; hidden until then); its sections are listed inside it (admin-nav.js). -->
   <nav class="nav" id="nav" aria-label="Pages">
