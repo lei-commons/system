@@ -111,10 +111,11 @@ def did(i):
 
 class MemoryReaders:
     """A stand-in for lc_publish.workers.BucketReaders over records in memory ({source ID: {directory ID: record}}): it
-    can be sent to a worker process, which opens its own copy. ``fail_shard`` makes reading that shard fail."""
+    can be sent to a worker process, which opens its own copy. ``fail_shard`` makes reading that shard fail; ``shards``
+    is how many there are."""
 
-    def __init__(self, records_by_source: dict, fail_shard: int = None):
-        self.records_by_source, self.fail_shard = copy.deepcopy(records_by_source), fail_shard
+    def __init__(self, records_by_source: dict, fail_shard: int = None, shards: int = 256):
+        self.records_by_source, self.fail_shard, self.shards = copy.deepcopy(records_by_source), fail_shard, shards
 
     def open(self) -> dict:
         from .shards import shard_of
@@ -122,7 +123,7 @@ class MemoryReaders:
         by_shard = {sid: {} for sid in self.records_by_source}
         for sid, records in self.records_by_source.items():
             for rid, record in records.items():
-                by_shard[sid].setdefault(shard_of(rid), {})[rid] = record
+                by_shard[sid].setdefault(shard_of(rid) % self.shards, {})[rid] = record
 
         def reader(sid):
             def read(n):
@@ -186,17 +187,17 @@ class World:
         self.relationships[f"REL9{self.next_id:05d}"] = {"directoryId": f"REL9{self.next_id:05d}", "startNode": "A" * 20,
                                                          "endNode": "B" * 20, "relationshipType": "IS_SUBFUND_OF"}
 
-    def readers(self):
+    def readers(self, shards: int = 256):
         from .shards import shard_of
 
         snap = copy.deepcopy(self.sources)
-        return {sid: (lambda n, recs=recs: {k: v for k, v in recs.items() if shard_of(k) == n}) for sid, recs in snap.items()}
+        return {sid: (lambda n, recs=recs: {k: v for k, v in recs.items() if shard_of(k) % shards == n}) for sid, recs in snap.items()}
 
-    def relationship_reader(self):
+    def relationship_reader(self, shards: int = 256):
         from .shards import shard_of
 
         rels = copy.deepcopy(self.relationships)
-        return lambda n: {k: v for k, v in rels.items() if shard_of(k) == n}
+        return lambda n: {k: v for k, v in rels.items() if shard_of(k) % shards == n}
 
     def truth(self):
         from .snapshot import entity_row, merge

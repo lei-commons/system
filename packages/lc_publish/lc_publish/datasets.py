@@ -1,6 +1,6 @@
 """Writes a day of snapshot v3: a dataset per country and source, each with its licence (licence-phase-2-plan.md, step 3).
 
-Nothing in the daily cycle calls this yet. It works beside v2's build (lc_publish.snapshot), a shard at a time:
+The daily build calls this in shadow (lc_publish.shadow). It works beside v2's build (lc_publish.snapshot), a shard at a time:
 - ``shard_datasets`` makes one shard's share of every dataset from its split records (lc_publish.split). It needs no
   other shard, so worker processes can run it;
 - ``Writer`` takes those in shard order and writes the day: on a full day every dataset's files; every day the
@@ -91,10 +91,11 @@ def dataset_shard(kind: str, source: str, country, rows: list, leaves: list, old
                         _table(changed, change_schema) if changed else None, counted)
 
 
-def shard_datasets(n: int, found: Split, old: dict | None, tables: bool) -> ShardDatasets:
+def shard_datasets(n: int, found: Split, old: dict | None, tables: bool, leaves_of: dict = None) -> ShardDatasets:
     """Shard ``n``'s share of every country's datasets. ``old`` is its previous state ({dataset: {ID: hash}},
-    State.shard), or None; ``tables``: the day publishes the datasets' files."""
-    about, rows, where = {}, defaultdict(list), {}
+    State.shard), or None; ``tables``: the day publishes the datasets' files. ``leaves_of`` ({id(row): leaf}) gives the
+    leaves already made, for the rows that are v2's very own."""
+    about, rows, where, leaves_of = {}, defaultdict(list), {}, leaves_of or {}
 
     def put(kind, source, row):
         place = (kind, source, row["country"])
@@ -118,7 +119,7 @@ def shard_datasets(n: int, found: Split, old: dict | None, tables: bool) -> Shar
     for name in sorted(places):
         kind, source, country = places[name]
         mine = sorted(rows.get(name, ()), key=lambda r: r["directoryId"])
-        leaves = [leaf(r) for r in mine]
+        leaves = [leaves_of.get(id(r)) or leaf(r) for r in mine]
         datasets[name] = dataset_shard(kind, source, country, mine, leaves,
                                        None if old is None else old.get(name, {}), tables)
         several += [(name, r["directoryId"], h[:16]) for r, h in zip(mine, leaves) if r["directoryId"] in found.links]

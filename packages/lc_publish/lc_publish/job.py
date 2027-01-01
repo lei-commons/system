@@ -28,6 +28,7 @@ from lc_core.snapshot_format import ENTITY_KIND, RELATIONSHIP_KIND, is_v2
 
 from .__main__ import shard_reader
 from .prune import prune
+from .shadow import Inputs, Shadow, control_overlay
 from .snapshot import COLUMNS, RELATIONSHIP_COLUMNS, STATE_FILES, StateReader, build_sharded, sha256_file, sources
 from .upload import STATE_PREFIX, point_latest, upload_day, upload_state
 from .workers import BucketReaders
@@ -95,9 +96,11 @@ def combined(readers):
 
 
 def publish(snapshots, data, date: str, readers: dict, relationships, settings, work: Path, record,
-            decision_log=None, shards: int = None, now=None, dedi: bool = False, opener=None) -> dict:
+            decision_log=None, shards: int = None, now=None, dedi: bool = False, opener=None, v3=None) -> dict:
     """Build the day against the last published state, upload it, point latest.json at it, then prune. ``opener``
-    opens the sources in the build's worker processes (lc_publish.workers); without it, this process builds alone."""
+    opens the sources in the build's worker processes (lc_publish.workers); without it, this process builds alone.
+    With ``v3`` (lc_publish.shadow.Inputs) and the setting ``snapshot_v3.mode: shadow``, snapshot v3 is made in the same
+    pass and published last; it never affects v2's day."""
     clock, timings = time.monotonic, {}
     started = clock()
     previous, state, why_not = previous_state(snapshots, data, date, work)
@@ -105,6 +108,9 @@ def publish(snapshots, data, date: str, readers: dict, relationships, settings, 
     if why_not:
         record({"event": "no-previous-state", "reason": why_not})
     extra = {"shards": shards} if shards else {}
+    shadow = None
+    if v3 is not None and settings.v3.mode == "shadow":
+        shadow = Shadow(snapshots, data, date, work, settings, v3, previous, record, started=started, **extra)
     mark = clock()
     # build_s split into its stages. read_s, rows_s, leaf_s, parts_s and diff_s are summed over the worker processes, so
     # they can add up to more than build_s; wait_s, write_s, relationships_s and finish_s are this process's own.
@@ -112,7 +118,7 @@ def publish(snapshots, data, date: str, readers: dict, relationships, settings, 
     stages = {}
     manifest = build_sharded(readers, work / "out", date, settings=settings.snapshots, previous=previous, state=state,
                              relationships=relationships, decision_log=decision_log, force_full=why_not,
-                             timings=stages, opener=opener, **extra)
+                             timings=stages, opener=opener, shadow=shadow, **extra)
     timings["build_s"] = round(clock() - mark)
     timings.update(stages)
     shutil.rmtree(work / "previous-state", ignore_errors=True)
@@ -145,6 +151,11 @@ def publish(snapshots, data, date: str, readers: dict, relationships, settings, 
         except Exception as exc:  # e.g. the lease couldn't be taken: the dedi-check step repairs it
             record({"event": "dedi-failed", "error": f"{type(exc).__name__}: {str(exc)[:200]}"})
         timings["dedi_s"] = round(clock() - mark)
+    if shadow:  # v2's day is complete: now v3's (v3_s is the workers' time on it, v3_publish_s this process's)
+        mark = clock()
+        shadow.finish(manifest)
+        shadow.publish(now=now)
+        timings["v3_publish_s"] = round(clock() - mark)
     # Where the build's time goes (it grows with the directory; the job's limit is in infra/terraform/cycle.tf).
     record({"event": "timings", **timings, "processes": settings.snapshots.build_processes if opener else 1,
             "total_s": round(clock() - started)})
@@ -184,11 +195,12 @@ def main() -> int:
             record({"event": "sources-included", "included": ",".join(s["id"] for s in included),
                     "excluded": ",".join(s["id"] for s in registered if s["id"] not in approved)})
             relationship_stores = [s["relationships"] for s in included if s.get("relationships")]
+            v3 = Inputs([s["id"] for s in included if s.get("relationships")], control_overlay)
             prefixes = {s["id"]: s["prefix"] for s in included}
             publish(snapshots, data, date, {sid: shard_reader(data, prefix) for sid, prefix in prefixes.items()},
                     combined([shard_reader(data, store) for store in relationship_stores]) if relationship_stores else None,
                     settings, work, record,
-                    decision_log=seal, dedi=True, opener=BucketReaders(data.name, prefixes))
+                    decision_log=seal, dedi=True, opener=BucketReaders(data.name, prefixes), v3=v3)
     except Busy as exc:
         record({"event": "busy", "reason": str(exc)})  # another run is building it
         record.write(decisions)

@@ -24,6 +24,9 @@ typical day about 0.06% of records change.
 | `storage.data_noncurrent_retain_days` | 30 | The data bucket is versioned too, and every overwrite of an ingestion shard kept its old copy forever. Old versions older than this are deleted (lifecycle rule; the ledgers keep the history). |
 | `snapshots.read_ahead_shards` | 2 | With one build process: how many shards are downloaded ahead. |
 | `snapshots.build_processes` | 4 | How many shards the build works on at a time, each in its own process (see "Build speed"). |
+| `snapshot_v3.mode` | shadow | `shadow`: the build also makes snapshot v3, which nothing reads (see "Next: v3"). `off`: it doesn't. |
+| `snapshot_v3.stop_after_minutes` | 160 | v3 is dropped for the day if it isn't finished this long after the build started. |
+| `own_licence` | CC BY 4.0 | The licence record of lei-commons's own part: IDs, links and pointers, never a source's data. |
 | `load.incremental` | true | Apply each day's changes to the database instead of reloading. |
 | `load.incremental_max_days` | 14 | More days behind than this, and the database is reloaded in full. |
 | `load.incremental_max_fraction` | 0.2 | Changes larger than this share of the records are loaded in full. |
@@ -252,14 +255,33 @@ says it merged and links to the record. Search and suggestions leave tombstones 
 the old ID itself or with `status=merged`. Dashboards count them under `merged`. The database needs no
 change (load version 6 stays).
 
-## Next: v3, one part per source (not in use)
+## Next: v3, one part per source (in shadow)
 
 Licence pass-through phase 2 (docs repository, `04-designs/licence-phase-2-plan.md`) publishes each source's data as its
 own dataset under its own licence. Its format (`lc_core.snapshot_v3`), the split of an entity into one part per source
 with lei-commons's links (`lc_publish.split`) and the writer of a day's datasets, changes and state
 (`lc_publish.datasets`, which also says how the roots are computed) are in the code with their tests. So are its rebuild, one
 dataset at a time, its light check, and the proof that its parts put back together are exactly v2's records
-(`lc_publish.rebuild_v3`). Nothing in the daily cycle or the nightly verify uses them yet: v2, described here, is what is built, loaded and released.
+(`lc_publish.rebuild_v3`). The nightly verify doesn't use them yet.
+
+**In shadow** (`snapshot_v3.mode: shadow`, `lc_publish.shadow`), the daily build also makes v3, in the same pass over the
+shards. v2, described here, stays what is loaded, served and released; nothing reads v3.
+
+- **v2 comes first.** v3's work on a shard follows v2's, and v3 is uploaded only after v2 is published, pruned and described
+  in DeDi. An error in v3, or too little time, drops v3 for the day: its files are deleted, the build logs `v3-dropped` with the
+  reason (never a record's values), and the check-in reports it. The next v3 is then a full snapshot. The tests break v3 at
+  each of its stages and compare v2's files byte for byte. What this can't contain is the job running out of memory: both
+  formats share it, so watch `worker_peak_mb` and `peak_mb` in the `timings` event.
+- **Checked every day:** every entity in several sources is put back together from its parts and compared with v2's record,
+  and the day's counts with v2's. One difference drops v3. An entity with one source has v2's own row and hash.
+- **Full snapshots** of v3 wait for a day when v2 writes no parts (`v3-waiting` on the first day if it must).
+- **Where:** `v3/` in the snapshots bucket, laid out like the top level here (`latest.json`, `<date>/`, `parts/`), and
+  `publish/state-v3/` in the data bucket. Retention follows the same settings, without keeping a month's first snapshot.
+- **Events:** `v3-built` (counts, root, files, seconds), `v3-dropped`, `v3-waiting`, `v3-pruned`, `v3-prune-skipped`, `v3-licence-warning`;
+  `timings` has `v3_s` (the workers' time) and `v3_publish_s`.
+- **Licences** are the registry's records with the admin's edits; if the edits can't be read, the registry's are used and the
+  build says so.
+- **To go back:** `mode: "off"`.
 
 ## Compatibility
 

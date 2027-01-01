@@ -208,3 +208,13 @@ def test_a_recovery_run_started_by_the_check_in_is_a_decision():
     r({"event": "checkin-report", "verdict": "failed"})
     assert [(e.action, e.subject, e.decision, e.reason) for e in r.events] == [
         ("started", "a recovery run of the daily cycle", "done", "load-db stopped the cycle")]
+
+
+def test_snapshot_v3s_outcomes_are_decisions():
+    from lc_core.decisions import _event as event_of
+
+    built = event_of("build-snapshot", {"event": "v3-built", "date": "2027-01-03", "datasets": 681, "records": 97092685})
+    assert (built.decision, built.subject) == ("done", "snapshot v3 2027-01-03") and "681 datasets" in built.reason
+    dropped = event_of("build-snapshot", {"event": "v3-dropped", "date": "2027-01-03", "reason": "Broken"})
+    waiting = event_of("build-snapshot", {"event": "v3-waiting", "date": "2027-01-03", "reason": "v2 writes its parts"})
+    assert (dropped.decision, dropped.reason, waiting.decision) == ("failed", "Broken", "skipped")
