@@ -22,6 +22,8 @@ typical day about 0.06% of records change.
 | `snapshots.prune_grace_days` | 2 | A part is deleted only once unreferenced for longer than this. |
 | `snapshots.prune_dry_run` | false | Log what pruning would delete, without deleting. |
 | `storage.data_noncurrent_retain_days` | 30 | The data bucket is versioned too, and every overwrite of an ingestion shard kept its old copy forever. Old versions older than this are deleted (lifecycle rule; the ledgers keep the history). |
+| `snapshots.read_ahead_shards` | 2 | With one build process: how many shards are downloaded ahead. |
+| `snapshots.build_processes` | 4 | How many shards the build works on at a time, each in its own process (see "Build speed"). |
 | `load.incremental` | true | Apply each day's changes to the database instead of reloading. |
 | `load.incremental_max_days` | 14 | More days behind than this, and the database is reloaded in full. |
 | `load.incremental_max_fraction` | 0.2 | Changes larger than this share of the records are loaded in full. |
@@ -69,6 +71,27 @@ record count and Merkle root; on full days also its SHA-256, size and object), `
 so anyone can recompute it from the files. A part's root is the Merkle root of its leaves in
 file order; the snapshot root is the Merkle root of the part roots in name order. The release
 signs the manifest (Sigstore), so the signed snapshot root covers every record of the day.
+
+## Build speed
+
+Every day the build reads, merges and hashes every record, to know what changed and the day's root. Its time grows
+with the directory, and most of it is processor work on one shard at a time.
+- **Several processes.** A record's shard comes from its ID, so no shard needs another. `snapshots.build_processes`
+  worker processes (`lc_publish.workers`) each read, merge, hash and compare one shard, opening the stores
+  themselves. The build's own process takes the results in shard order and does what must be in order: the Merkle
+  roots, the Parquet files and tomorrow's state. The day is the same, byte for byte, as one process makes (a test
+  compares every file). A worker that fails fails the build, and nothing is published.
+- **No unpublished parts.** A changes day publishes no parts, so it only computes their roots. If its changes turn out
+  to exceed `full_when_changes_exceed`, the day is built once more, with its parts.
+- **Memory.** At most `build_processes` + 1 shards are in hand, whatever the size of the directory. Cloud Run's disk
+  is memory too: on a full day it also holds every part.
+
+The `timings` event gives the seconds of each stage. `read_s`, `rows_s`, `leaf_s`, `parts_s` and `diff_s` are summed
+over the workers, so together they exceed `build_s`; `wait_s`, `write_s`, `relationships_s` and `finish_s` are the
+build's own process. `worker_peak_mb` and `peak_mb` are the most memory one worker and that process held.
+
+Measured locally on made-up records, in shards of production's size (2027-01-01): a changes day of 3.04M records took
+60.5 s in one process and 16.2 s in four, with 1.2 GB in the largest worker; a full day took 19.7 s in four, with 2.0 GB.
 
 ## Rebuilding and checking any day
 

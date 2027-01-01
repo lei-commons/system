@@ -30,6 +30,7 @@ from .__main__ import shard_reader
 from .prune import prune
 from .snapshot import COLUMNS, RELATIONSHIP_COLUMNS, STATE_FILES, StateReader, build_sharded, sha256_file, sources
 from .upload import STATE_PREFIX, point_latest, upload_day, upload_state
+from .workers import BucketReaders
 
 COMPONENT = "job:build-snapshot"
 
@@ -94,8 +95,9 @@ def combined(readers):
 
 
 def publish(snapshots, data, date: str, readers: dict, relationships, settings, work: Path, record,
-            decision_log=None, shards: int = None, now=None, dedi: bool = False) -> dict:
-    """Build the day against the last published state, upload it, point latest.json at it, then prune."""
+            decision_log=None, shards: int = None, now=None, dedi: bool = False, opener=None) -> dict:
+    """Build the day against the last published state, upload it, point latest.json at it, then prune. ``opener``
+    opens the sources in the build's worker processes (lc_publish.workers); without it, this process builds alone."""
     clock, timings = time.monotonic, {}
     started = clock()
     previous, state, why_not = previous_state(snapshots, data, date, work)
@@ -104,10 +106,13 @@ def publish(snapshots, data, date: str, readers: dict, relationships, settings, 
         record({"event": "no-previous-state", "reason": why_not})
     extra = {"shards": shards} if shards else {}
     mark = clock()
-    stages = {}  # build_s split into its stages: read_s, rows_s, leaf_s, parts_s, diff_s, relationships_s, finish_s
+    # build_s split into its stages. read_s, rows_s, leaf_s, parts_s and diff_s are summed over the worker processes, so
+    # they can add up to more than build_s; wait_s, write_s, relationships_s and finish_s are this process's own.
+    # worker_peak_mb and peak_mb: the most memory one worker, and this process, has held.
+    stages = {}
     manifest = build_sharded(readers, work / "out", date, settings=settings.snapshots, previous=previous, state=state,
                              relationships=relationships, decision_log=decision_log, force_full=why_not,
-                             timings=stages, **extra)
+                             timings=stages, opener=opener, **extra)
     timings["build_s"] = round(clock() - mark)
     timings.update(stages)
     shutil.rmtree(work / "previous-state", ignore_errors=True)
@@ -141,7 +146,8 @@ def publish(snapshots, data, date: str, readers: dict, relationships, settings, 
             record({"event": "dedi-failed", "error": f"{type(exc).__name__}: {str(exc)[:200]}"})
         timings["dedi_s"] = round(clock() - mark)
     # Where the build's time goes (it grows with the directory; the job's limit is in infra/terraform/cycle.tf).
-    record({"event": "timings", **timings, "total_s": round(clock() - started)})
+    record({"event": "timings", **timings, "processes": settings.snapshots.build_processes if opener else 1,
+            "total_s": round(clock() - started)})
     return manifest
 
 
@@ -178,10 +184,11 @@ def main() -> int:
             record({"event": "sources-included", "included": ",".join(s["id"] for s in included),
                     "excluded": ",".join(s["id"] for s in registered if s["id"] not in approved)})
             relationship_stores = [s["relationships"] for s in included if s.get("relationships")]
-            publish(snapshots, data, date, {s["id"]: shard_reader(data, s["prefix"]) for s in included},
+            prefixes = {s["id"]: s["prefix"] for s in included}
+            publish(snapshots, data, date, {sid: shard_reader(data, prefix) for sid, prefix in prefixes.items()},
                     combined([shard_reader(data, store) for store in relationship_stores]) if relationship_stores else None,
                     settings, work, record,
-                    decision_log=seal, dedi=True)
+                    decision_log=seal, dedi=True, opener=BucketReaders(data.name, prefixes))
     except Busy as exc:
         record({"event": "busy", "reason": str(exc)})  # another run is building it
         record.write(decisions)
