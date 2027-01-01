@@ -118,3 +118,39 @@ def test_dates_that_cannot_be_right_are_left_out():
     assert sirene_date("1955-01-01", today) == "1955-01-01"
     assert sirene_date("1000-01-01", today) is None and sirene_date("2027-05-01", today) is None
     assert sirene_date("", today) is None and sirene_date("1955", today) is None
+
+
+class _Catalogue:
+    def __init__(self, resources):
+        self.resources = resources
+
+    def get_json(self, url):
+        return {"resources": self.resources}
+
+
+def test_locate_reads_a_stock_whose_address_has_no_dated_folder():
+    # 2027-01-01: no resource matched the old title-and-dated-folder form, and the day failed on every try.
+    stable = "https://static.data.gouv.fr/resources/sirene/StockUniteLegale_utf8.parquet"
+    found = sirene_locate(_Catalogue([
+        {"title": "Sirene : Fichier StockUniteLegale du 01 janvier 2027", "url": stable},
+        {"title": "Sirene : Fichier StockUniteLegaleHistorique du 01 janvier 2027",
+         "url": "https://static.data.gouv.fr/resources/sirene/StockUniteLegaleHistorique_utf8.parquet"},
+        {"title": "Sirene : Fichier StockUniteLegale du 01 janvier 2027",
+         "url": "https://static.data.gouv.fr/resources/sirene/StockUniteLegale_utf8.zip"}]))
+    assert found == ("stockunitelegale-20270101", stable)
+
+
+def test_locate_takes_the_day_from_the_catalogue_when_the_title_has_none():
+    url = "https://static.data.gouv.fr/resources/sirene/stock-unite-legale"
+    found = sirene_locate(_Catalogue([
+        {"title": "Fichier Stock Unité Légale (format Parquet)", "url": url, "last_modified": "2027-01-01T07:52:53"},
+        {"title": "Fichier Stock Unité Légale (format Parquet) - documentation",
+         "url": "https://static.data.gouv.fr/resources/sirene/description.pdf", "last_modified": "2027-01-02T00:00:00"}]))
+    assert found == ("stockunitelegale-20270101", url)
+
+
+def test_locate_says_which_titles_it_saw_when_nothing_matches():
+    with pytest.raises(ValueError, match=r"2 resources; titles naming UniteLegale: \['Sirene : Fichier StockUniteLegale"):
+        sirene_locate(_Catalogue([
+            {"title": "Sirene : Fichier StockUniteLegale - 01 janvier 2027", "url": "https://x.example/a.zip"},
+            {"title": "Sirene : Fichier StockEtablissement - 01 janvier 2027", "url": "https://x.example/b.zip"}]))

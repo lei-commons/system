@@ -24,8 +24,17 @@ from .bulk import Profile, _clean
 from .gleif import Skip
 
 SIRENE_DATASET = "https://www.data.gouv.fr/api/1/datasets/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret/"
-STOCK_TITLE = re.compile(r"^sirene\s*:\s*fichier stockunitelegale\s*-.*\(format parquet\)\s*$", re.I)
+# The monthly legal-units stock: its title names StockUniteLegale (not the history file, StockUniteLegaleHistorique)
+# and it is in Parquet (said in the title, or the address ends in .parquet). Its day comes from the dated folder in
+# its address when there is one, else from the date in its title, else from the catalogue's own dates, so a new
+# title or address form doesn't stop the run (2027-01-01: no resource matched the old, stricter form).
+STOCK_NAME = re.compile(r"stock\s*unit[eé]\s*l[eé]gale(?!\s*historique)", re.I)
+NOT_PARQUET = (".csv", ".zip", ".pdf", ".xlsx", ".xls", ".json", ".html", ".txt", ".gz")
 STOCK_DAY = re.compile(r"/(\d{8})-\d{6}/[^/]+\.parquet$")
+MONTHS = {"janvier": 1, "fevrier": 2, "février": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6, "juillet": 7,
+          "aout": 8, "août": 8, "septembre": 9, "octobre": 10, "novembre": 11, "decembre": 12, "décembre": 12}
+TITLE_DAY = re.compile(r"(?:(\d{1,2})(?:er)?\s+)?(" + "|".join(MONTHS) + r")\s+(\d{4})", re.I)
+ISO_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 
 REQUIRED = ("siren", "denominationUniteLegale", "categorieJuridiqueUniteLegale", "etatAdministratifUniteLegale")
 OPTIONAL = ("statutDiffusionUniteLegale", "dateCreationUniteLegale", "sigleUniteLegale",
@@ -48,14 +57,35 @@ def sirene_locate(gateway):
     resources = gateway.get_json(SIRENE_DATASET)["resources"]
     files = []
     for r in resources:
-        url = r.get("url") or ""
-        m = STOCK_DAY.search(url)
-        if STOCK_TITLE.match((r.get("title") or "").strip()) and m and url.startswith("https://"):
-            files.append((m.group(1), url))
-    if not files:
-        raise ValueError(f"no monthly StockUniteLegale Parquet file in the dataset ({len(resources)} resources)")
+        url, title = (r.get("url") or "").strip(), (r.get("title") or "").strip()
+        path = url.lower().split("?")[0]
+        parquet = path.endswith(".parquet") or ("parquet" in title.lower() and not path.endswith(NOT_PARQUET))
+        if not (STOCK_NAME.search(title) and parquet and url.startswith("https://")):
+            continue
+        day = _stock_day(url, title, r)
+        if day:
+            files.append((day, url))
+    if not files:  # the catalogue's own titles (public metadata) say what changed; never a record value
+        seen = [(r.get("title") or "")[:90] for r in resources if "unitelegale" in (r.get("title") or "").lower().replace(" ", "")]
+        raise ValueError(f"no monthly StockUniteLegale Parquet file in the dataset ({len(resources)} resources; "
+                         f"titles naming UniteLegale: {seen[:8]})")
     day, url = max(files)
     return f"stockunitelegale-{day}", url
+
+
+def _stock_day(url: str, title: str, resource: dict) -> str | None:
+    """YYYYMMDD of a stock file: from its dated folder, else its title's date, else the catalogue's dates."""
+    m = STOCK_DAY.search(url.split("?")[0])
+    if m:
+        return m.group(1)
+    m = TITLE_DAY.search(title)
+    if m:
+        return f"{int(m.group(3)):04d}{MONTHS[m.group(2).lower()]:02d}{int(m.group(1) or 1):02d}"
+    for field in ("last_modified", "created_at"):
+        m = ISO_DAY.match(str(resource.get(field) or ""))
+        if m:
+            return "".join(m.groups())
+    return None
 
 
 def _text(value) -> str:
