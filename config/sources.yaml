@@ -2919,10 +2919,14 @@ sources:
     # Built 2026-12-27 on trial: lc_ingest.bulk_batch13 VIRGINIA. The owner chose the open-data portal on 2026-12-28 (the
     # CIS download page serves a program only its menu): the corporation, LLC, LP and business trust datasets (never
     # officers, agents or general partnerships), labelled as of their files' dates.
+    # number_schemes (docs/source-trials.md item 6): the SCC's entity ID is, by design, either 8 digits or a letter and
+    # 7 digits, in every one of the four datasets (2026-12-31 trial: 44% and 56% of the numbers; per dataset, from 53%
+    # to 86% for one shape), so no single shape reaches 95%. The trial counts the numbers matching neither.
     pipeline: {stage: trial, job: ingest-va, image: ingest-bulk, store: us-va-scc, records_as: us-va-scc,
                label: Virginia State Corporation Commission, refresh: weekly,
                dataset: "Virginia Open Data Portal: SCC corporation, LLC, limited partnership and business trust datasets",
-               attribution: "Source: Virginia State Corporation Commission, business entity datasets on the Virginia Open Data Portal."}
+               attribution: "Source: Virginia State Corporation Commission, business entity datasets on the Virginia Open Data Portal.",
+               number_schemes: {"SCC ID, digits": '\d{8}', "SCC ID, letter and digits": '[A-Z]\d{7}'}}
 
   - id: us-ak-corps
     name: "Alaska Division of Corporations corporations directory"
