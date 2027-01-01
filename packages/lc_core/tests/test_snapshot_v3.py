@@ -91,7 +91,7 @@ def manifest():
     def dataset(head, *counts):
         return {"header": head, "records": sum(counts), "files": [
             {"name": v3.file_name(head["dataset"], i, len(counts)), "records": n, "object": f"parts/{i:064x}.parquet"}
-            for i, n in enumerate(counts)]}
+            for i, n in enumerate(counts)], "changes": {"files": [], "added": 0, "changed": 0, "deleted": 0}}
 
     gleif = {"id": "gleif", "publisher": "GLEIF"}
     return {"schemaVersion": 3, "date": "2027-01-10", "kind": "full", "anchor": "2027-01-10", "base": None,
@@ -136,6 +136,43 @@ def test_a_manifest_that_doesnt_add_up_is_refused(edit, why):
     edit(m)
     with pytest.raises(FormatError, match=why):
         v3.check_manifest(m)
+
+
+def _changes(m, **over):
+    name = v3.change_file_name("GB/gb-coh", 0)
+    m["datasets"][0]["changes"] = {"files": [{"name": name, "records": 3, "object": f"{m['date']}/{name}"}],
+                                   "added": 1, "changed": 1, "deleted": 1, **over}
+    return m["datasets"][0]["changes"]
+
+
+def test_a_datasets_change_files_are_checked():
+    m = manifest()
+    _changes(m)
+    assert v3.check_manifest(m)
+    _changes(m, deleted=2)
+    with pytest.raises(FormatError, match="add up to its changes"):
+        v3.check_manifest(m)
+    _changes(m)["files"][0]["object"] = "2027-01-09/GB/gb-coh/changes-0001.parquet"
+    with pytest.raises(FormatError, match="bad object"):
+        v3.check_manifest(m)
+    _changes(m)["files"][0]["name"] = "GB/gleif/changes-0001.parquet"
+    with pytest.raises(FormatError, match="bad change file name"):
+        v3.check_manifest(m)
+    found = _changes(m)
+    found["files"] *= 2
+    with pytest.raises(FormatError, match="repeated"):
+        v3.check_manifest(m)
+
+
+def test_an_empty_dataset_is_listed_only_on_the_day_it_was_emptied():
+    m = manifest()
+    empty = {**m["datasets"][0], "header": header(country="IE"), "records": 0, "files": []}
+    m["datasets"].insert(3, empty)
+    with pytest.raises(FormatError, match="no records and no changes"):
+        v3.check_manifest(m)
+    name = v3.change_file_name("IE/gb-coh", 0)
+    empty["changes"] = {"files": [{"name": name, "records": 1, "object": f"{m['date']}/{name}"}], "deleted": 1}
+    assert v3.check_manifest(m)
 
 
 def test_a_changes_day_needs_a_base_and_an_earlier_full_snapshot():
