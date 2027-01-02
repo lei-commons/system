@@ -29,6 +29,7 @@ typical day about 0.06% of records change.
 | `load.incremental_max_fraction` | 0.2 | Changes larger than this share of the records are loaded in full. |
 | `load.fallback_to_full` | true | If an incremental load fails a check, roll it back and load in full. |
 | `load.vacuum_after_incremental` | true | VACUUM ANALYZE after applying changes. |
+| `load.parts` | off (left out) | `beside`: load-db also keeps each source's own values from snapshot v3, for the licence filter (`lc_directory.parts`). A problem with them never stops the load: `parts-stale` or `parts-failed` is logged, the filter is off, and the next run fills them again. |
 
 Settings are validated when they are read: a missing, unknown or out-of-range setting stops
 the job before it writes anything. A test validates the file in CI too.

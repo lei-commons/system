@@ -185,3 +185,16 @@ def test_a_break_in_the_chain_means_a_full_load_or_an_error():
     del days["2026-12-05"]
     with pytest.raises(FormatError):  # not even the full snapshot can be reached: load-db fails loudly
         plan(days, "2026-12-06", None)
+
+
+def test_keeping_the_sources_parts_is_off_until_switched_on():
+    data = repo_settings()
+    data["load"].pop("parts", None)
+    assert publishing.parse(data).load.parts == "off"
+    for value, want in (("off", "off"), (False, "off"), ("beside", "beside")):  # YAML reads a bare off as false
+        data["load"]["parts"] = value
+        assert publishing.parse(data).load.parts == want
+    for bad in ("on", True, None, "alone"):
+        data["load"]["parts"] = bad
+        with pytest.raises(publishing.ConfigError, match="load.parts: must be one of off, beside"):
+            publishing.parse(data)

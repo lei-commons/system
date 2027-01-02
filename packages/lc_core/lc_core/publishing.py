@@ -37,6 +37,9 @@ SNAPSHOT_SETTINGS = {
 STORAGE_SETTINGS = {
     "data_noncurrent_retain_days": (int, 1, 3660),
 }
+# Settings with a fixed choice of words. ``parts``: whether load-db also keeps each source's own values (licence pass-through
+# phase 3, lc_directory.parts). It may be left out, which is "off", until it is switched on.
+LOAD_CHOICES = {"parts": ("off", "beside")}
 LOAD_SETTINGS = {
     "incremental": (bool, None, None),
     "incremental_max_days": (int, 1, 366),
@@ -69,6 +72,7 @@ class LoadSettings:
     incremental_max_fraction: float
     fallback_to_full: bool
     vacuum_after_incremental: bool
+    parts: str = "off"
 
 
 @dataclass(frozen=True)
@@ -88,14 +92,20 @@ class Publishing:
         return asdict(self)
 
 
-def _section(data, name, spec):
+def _section(data, name, spec, choices=None):
     section = data.get(name)
     if not isinstance(section, dict):
         raise ConfigError(f"{name}: missing")
-    unknown = set(section) - set(spec)
+    choices = choices or {}
+    unknown = set(section) - set(spec) - set(choices)
     if unknown:
         raise ConfigError(f"{name}: unknown settings {', '.join(sorted(unknown))}")
     out = {}
+    for key, allowed in choices.items():
+        if key in section:
+            out[key] = "off" if section[key] is False else section[key]  # YAML reads a bare off as false
+            if out[key] not in allowed:
+                raise ConfigError(f"{name}.{key}: must be one of {', '.join(allowed)}")
     for key, (kind, low, high) in spec.items():
         if key not in section:
             raise ConfigError(f"{name}.{key}: missing")
@@ -123,7 +133,7 @@ def parse(data) -> Publishing:
     if unknown:
         raise ConfigError(f"unknown sections {', '.join(sorted(unknown))}")
     return Publishing(SnapshotSettings(**_section(data, "snapshots", SNAPSHOT_SETTINGS)),
-                      LoadSettings(**_section(data, "load", LOAD_SETTINGS)),
+                      LoadSettings(**_section(data, "load", LOAD_SETTINGS, LOAD_CHOICES)),
                       StorageSettings(**_section(data, "storage", STORAGE_SETTINGS)))
 
 

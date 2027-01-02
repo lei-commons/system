@@ -15,7 +15,7 @@ import re
 import secrets
 import time
 
-import pyarrow.compute as pc
+import pyarrow as pa
 import pyarrow.parquet as pq
 from psycopg import sql
 
@@ -110,15 +110,16 @@ RELATIONSHIP_TABLE_COLUMNS = [c for _, c in RELATIONSHIP_COLUMNS]
 
 def _entity_rows(path, with_op=False, only=None):
     """Table rows from a parts file (or a changes file, with its op first). Country comes from the
-    file's ``country`` column (v2), or from its name (v1 files are named after their country). ``only``: an Arrow array
-    of the directory IDs to take; the others are passed over without making rows of them."""
+    file's ``country`` column (v2), or from its name (v1 files are named after their country). ``only``: the set of
+    directory IDs to take; the others are passed over without making rows of them."""
     match = COUNTRY.search(str(path))
     named = match.group(1) if match else "XX"
     for batch in pq.ParquetFile(path).iter_batches(batch_size=20_000):
         if only is not None:
-            batch = batch.filter(pc.is_in(batch.column("directoryId"), value_set=only))
-            if not batch.num_rows:
+            wanted = [i in only for i in batch.column("directoryId").to_pylist()]
+            if not any(wanted):
                 continue
+            batch = batch.filter(pa.array(wanted))
         data = batch.to_pydict()
         has_country = "country" in data
         for i in range(batch.num_rows):

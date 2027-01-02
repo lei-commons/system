@@ -25,7 +25,6 @@ import json
 import secrets
 from dataclasses import dataclass, field
 
-import pyarrow as pa
 import pyarrow.parquet as pq
 from lc_core import snapshot_v3 as v3
 from psycopg import sql
@@ -288,21 +287,23 @@ def _write_day(cur, schema: str, manifest: dict):
                 [manifest["date"], manifest["snapshotRoot"], manifest["records"], manifest["relationships"], json.dumps(linked)])
 
 
-def extend_names(cur, schema: str, where: str = "") -> int:
+def extend_names(cur, schema: str, where: str = "", live: str = None) -> int:
     """Give linked records' search text their other sources' names, where that adds a word. Returns the rows changed."""
     cur.execute(_q("""
-UPDATE {s}.entities e SET names_text = j.names_text FROM ({j}) j WHERE e.directory_id = j.directory_id
-AND strip(to_tsvector('simple', e.names_text)) <> strip(to_tsvector('simple', j.names_text))""", schema, j=_joined(schema, where)))
+UPDATE {live}.entities e SET names_text = j.names_text FROM ({j}) j WHERE e.directory_id = j.directory_id
+AND strip(to_tsvector('simple', e.names_text)) <> strip(to_tsvector('simple', j.names_text))""", schema, live=sql.Identifier(live or schema),
+                   j=_joined(schema, where)))
     return cur.rowcount
 
 
-def _compare(cur, schema: str, what: str, where: str = "") -> int:
-    """Linked records put back together must be ``entities``' rows. Returns how many there are."""
+def _compare(cur, schema: str, what: str, where: str = "", live: str = None) -> int:
+    """Linked records put back together from ``schema``'s parts must be ``entities``' rows (in ``live``, if that is another
+    schema). Returns how many there are."""
     cols = [c for _, c in VALUE_COLUMNS] + ["sources", "country"]
     row = lambda t: sql.SQL(", ").join(sql.SQL(t + ".{}").format(sql.Identifier(c)) for c in cols)  # noqa: E731
     cur.execute(_q("SELECT count(*), count(*) FILTER (WHERE e.directory_id IS NULL OR ({a}) IS DISTINCT FROM ({b})) "
-                   "FROM ({j}) j LEFT JOIN {s}.entities e USING (directory_id)", schema, a=row("j"), b=row("e"),
-                   j=_joined(schema, where)))
+                   "FROM ({j}) j LEFT JOIN {live}.entities e USING (directory_id)", schema, a=row("j"), b=row("e"),
+                   live=sql.Identifier(live or schema), j=_joined(schema, where)))
     total, differ = cur.fetchone()
     if differ:
         raise LoadMismatch(f"{what}: {differ} of {total} linked records put together from their parts aren't v2's")
@@ -321,11 +322,15 @@ def _grant(cur, schema: str, readers):
 def held(conn, schema: str = LIVE):
     """{date, snapshotRoot, stale} of the v3 day these tables hold, or None."""
     with conn.cursor() as cur:
-        cur.execute("SELECT to_regclass(%s)", [f"{schema}.meta_v3"])
-        if cur.fetchone()[0] is None:
-            return None
-        cur.execute(_q("SELECT date, snapshot_root, stale FROM {s}.meta_v3", schema))
-        row = cur.fetchone()
+        return _held(cur, schema)
+
+
+def _held(cur, schema: str):
+    cur.execute("SELECT to_regclass(%s)", [f"{schema}.meta_v3"])
+    if cur.fetchone()[0] is None:
+        return None
+    cur.execute(_q("SELECT date, snapshot_root, stale FROM {s}.meta_v3", schema))
+    row = cur.fetchone()
     return {"date": row[0], "snapshotRoot": row[1], "stale": row[2]} if row else None
 
 
@@ -360,12 +365,10 @@ def fill(conn, days: list, schema: str = LIVE, readers=()) -> dict:
                    _noting(days[0].link_rows(False), linked))
         for day in days[1:]:
             linked.update(row[1] for row in day.link_rows(True) if row[0] in UPSERT and row[1 + KIND] == "linked")
-        only = pa.array(sorted(linked), pa.string())
-        del linked
         _copy_into(cur, sql.SQL("{}.parts").format(sql.Identifier(work)), PART_COLUMNS, (
-            row for header, path in days[0].files(v3.ENTITIES, False) for row in _part_rows(header, path, only=only)))
+            row for header, path in days[0].files(v3.ENTITIES, False) for row in _part_rows(header, path, only=linked)))
         for day in days[1:]:
-            _stage(cur, day, only)
+            _stage(cur, day, linked)
             _apply_links(cur, work, day)
             cur.execute(_q("DELETE FROM {s}.parts p USING lc_parts x WHERE x.op IN ('change', 'delete') "
                            "AND p.directory_id = x.directory_id AND p.source = x.source", work))
@@ -381,11 +384,12 @@ def fill(conn, days: list, schema: str = LIVE, readers=()) -> dict:
     conn.commit()
     try:
         with conn.cursor() as cur:
-            for table in TABLE_NAMES:
+            records = _compare(cur, work, last.date, live=schema)
+            renamed = extend_names(cur, work, live=schema)
+            for table in TABLE_NAMES:  # last, as the site can't read the old tables until this is committed
                 cur.execute(_q("DROP TABLE IF EXISTS {s}.{t}", schema, t=sql.Identifier(table)))
                 cur.execute(_q("ALTER TABLE {s}.{t} SET SCHEMA {to}", work, t=sql.Identifier(table), to=sql.Identifier(schema)))
             cur.execute(_q("DROP SCHEMA {s}", work))
-            records = _compare(cur, schema, last.date)
         conn.commit()
     except BaseException:
         conn.rollback()
@@ -393,9 +397,6 @@ def fill(conn, days: list, schema: str = LIVE, readers=()) -> dict:
             cur.execute(_q("DROP SCHEMA IF EXISTS {s} CASCADE", work))
         conn.commit()
         raise
-    with conn.cursor() as cur:
-        renamed = extend_names(cur, schema)
-    conn.commit()
     return {"date": last.date, "linked": records, "parts": last.manifest["linked"]["parts"], "namesAdded": renamed}
 
 
@@ -407,7 +408,7 @@ class Beside:
     parts stale and leaves v2's load as it would have been."""
 
     def __init__(self, days: dict, log=lambda e: None):
-        self.days, self.log, self.error = days, log, None
+        self.days, self.log, self.error, self.date = days, log, None, None
 
     def _safely(self, cur, schema, work):
         if self.error:
@@ -420,12 +421,18 @@ class Beside:
             cur.execute("ROLLBACK TO SAVEPOINT lc_beside")
             self.error = f"{type(exc).__name__}: {exc}"[:300] if isinstance(exc, (LoadMismatch, v3.FormatError)) else type(exc).__name__
             cur.execute(_q("UPDATE {s}.meta_v3 SET stale = true", schema))
-            self.log({"event": "parts-stale", "reason": self.error})
+            self.log({"event": "parts-stale", "date": self.date, "error": type(exc).__name__, "reason": self.error})
 
     def before(self, cur, schema: str, date: str):
+        self.date = date
+
         def work():
             if date not in self.days:
                 raise LoadMismatch(f"no v3 for {date}")
+            held = _held(cur, schema)
+            base = self.days[date].manifest.get("base") or {}
+            if not held or held["stale"] or (base.get("date"), base.get("snapshotRoot")) != (held["date"], held["snapshotRoot"]):
+                raise LoadMismatch(f"v3's {date} doesn't follow the day the parts hold")
             apply_day(cur, schema, self.days[date])
         self._safely(cur, schema, work)
 
