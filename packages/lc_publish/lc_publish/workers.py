@@ -46,6 +46,8 @@ class ShardResult:
     state: object = None  # tomorrow's state of this shard, a table, or None when it has no record
     spent: Counter = field(default_factory=Counter)  # seconds per stage
     worker_peak_mb: int = 0  # the most memory its worker process has held so far
+    v3: object = None  # the same shard for snapshot v3 (lc_publish.datasets.ShardDatasets), if it was asked for
+    v3_error: str = None  # or why it couldn't be made
 
 
 def split_leaves(joined: bytes):
@@ -80,21 +82,24 @@ def state_table(n: int, rows, key: str, leaves):
 
 class ShardWork:
     """Builds the entities of one shard. ``state`` is the previous day's StateReader, or None. With ``tables``, each
-    part's rows also come back as a table to write; a changes day publishes no parts, so it needs only their leaves."""
+    part's rows also come back as a table to write; a changes day publishes no parts, so it needs only their leaves.
+    ``v3`` (lc_publish.shadow.ShardV3, or None) makes the same shard for snapshot v3, after v2's work and apart from
+    it: whatever goes wrong there comes back as ``v3_error``, with v2's result untouched."""
 
-    def __init__(self, layout: dict, state, tables: bool):
-        self.layout, self.state, self.tables = layout, state, tables
+    def __init__(self, layout: dict, state, tables: bool, v3=None):
+        self.layout, self.state, self.tables, self.v3 = layout, state, tables, v3
         registered = sources()
         self.order, self.by_id = [s["id"] for s in registered], {s["id"]: s for s in registered}
 
-    def __call__(self, n: int, shard: dict) -> ShardResult:
+    def __call__(self, n: int, shard: dict, with_v3: bool = True) -> ShardResult:
         out, clock = ShardResult(n), time.monotonic
         mark = clock()
         for sid, records in shard.items():
             out.per_source[sid] += len(records)
         unmapped = Counter()
         merged = merge(shard, self.order, unmapped=unmapped)
-        shard.clear()  # the sources' records: free them before the rows are made
+        for_v3 = self.v3.take(shard) if self.v3 and with_v3 else None
+        shard.clear()  # the sources' records: free them before the rows are made (v3 keeps the few it needs)
         rows = [entity_row(merged[d], self.by_id) for d in sorted(merged)]
         del merged
         out.spent["rows_s"] += clock() - mark
@@ -126,9 +131,16 @@ class ShardWork:
                             _table(part_rows[name], ENTITY_SCHEMA) if self.tables else None) for name in sorted(part_rows)}
         out.spent["parts_s"] += clock() - mark
         mark = clock()
-        out.changes, out.counted = diff_rows(rows, "directoryId", leaves, self.state.shard(n) if self.state else None)
+        old = self.state.shard(n) if self.state else None
+        if for_v3:
+            for_v3.before(n, old)  # the next line uses ``old`` up
+        out.changes, out.counted = diff_rows(rows, "directoryId", leaves, old)
         out.state = state_table(n, rows, "directoryId", leaves)
         out.spent["diff_s"] += clock() - mark
+        if for_v3:
+            mark = clock()
+            out.v3, out.v3_error = for_v3.build(n, self.order, self.by_id, rows, leaves)
+            out.spent["v3_s"] += clock() - mark
         return out
 
 
@@ -151,27 +163,28 @@ class BucketReaders:
 _worker: dict = {}  # a worker process's own readers, reading threads and ShardWork
 
 
-def _start_worker(opener, layout, state_path, tables):
+def _start_worker(opener, layout, state_path, tables, v3):
     from concurrent.futures import ThreadPoolExecutor
 
     readers = opener.open()
     _worker.update(readers=readers, pool=ThreadPoolExecutor(max_workers=min(8, max(1, len(readers)))),
-                   work=ShardWork(layout, StateReader(Path(state_path), one_pass=False) if state_path else None, tables))
+                   work=ShardWork(layout, StateReader(Path(state_path), one_pass=False) if state_path else None, tables, v3))
 
 
-def _run_shard(n: int) -> ShardResult:
+def _run_shard(n: int, with_v3: bool = False) -> ShardResult:
     mark = time.monotonic()
     shard = dict(zip(_worker["readers"], _worker["pool"].map(lambda read: read(n), _worker["readers"].values())))
     read_s = time.monotonic() - mark
-    out = _worker["work"](n, shard)
+    out = _worker["work"](n, shard, with_v3)
     out.spent["read_s"] += read_s
     out.worker_peak_mb = peak_mb()
     return out
 
 
 def results(readers: dict, shards: int, *, layout: dict, state=None, tables: bool, depth: int = 0, processes: int = 1,
-            opener=None):
-    """Yield every shard's ShardResult, in shard order.
+            opener=None, v3=None, v3_on=lambda: True):
+    """Yield every shard's ShardResult, in shard order. With ``v3`` (lc_publish.shadow.ShardV3), each also has snapshot v3's
+    shard, as long as ``v3_on()`` is true.
 
     With ``processes`` above 1 and an ``opener`` (an object with ``open() -> {source ID: read(n)}`` that can be sent to
     a process), worker processes read and build the shards. At most ``processes`` + 1 shards are in hand at a time,
@@ -179,7 +192,7 @@ def results(readers: dict, shards: int, *, layout: dict, state=None, tables: boo
     if processes <= 1 or opener is None:
         from .snapshot import _read_ahead
 
-        work = ShardWork(layout, state, tables)
+        work = ShardWork(layout, state, tables, v3)
         shards_in = _read_ahead(readers, shards, depth)
         while True:
             mark = time.monotonic()
@@ -187,7 +200,7 @@ def results(readers: dict, shards: int, *, layout: dict, state=None, tables: boo
             if got is None:
                 return
             read_s = time.monotonic() - mark
-            out = work(*got)
+            out = work(*got, v3_on())
             out.spent["read_s"] += read_s
             yield out
     import multiprocessing
@@ -196,11 +209,11 @@ def results(readers: dict, shards: int, *, layout: dict, state=None, tables: boo
     # spawn, never fork: a forked copy of a process with open connections and running threads isn't safe to use.
     pool = ProcessPoolExecutor(max_workers=processes, mp_context=multiprocessing.get_context("spawn"),
                                initializer=_start_worker,
-                               initargs=(opener, layout, str(state.path) if state else None, tables))
+                               initargs=(opener, layout, str(state.path) if state else None, tables, v3))
     try:
         queued, upcoming = deque(), iter(range(shards))
         for n in upcoming:
-            queued.append(pool.submit(_run_shard, n))
+            queued.append(pool.submit(_run_shard, n, v3 is not None and v3_on()))
             if len(queued) > processes:
                 yield queued.popleft().result()
         while queued:

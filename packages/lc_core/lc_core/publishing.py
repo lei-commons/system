@@ -47,6 +47,8 @@ LOAD_SETTINGS = {
     "fallback_to_full": (bool, None, None),
     "vacuum_after_incremental": (bool, None, None),
 }
+V3_MODES = ("off", "shadow")
+V3_STOP_MINUTES = (10, 1440)
 
 
 @dataclass(frozen=True)
@@ -81,10 +83,19 @@ class StorageSettings:
 
 
 @dataclass(frozen=True)
+class V3Settings:
+    """Snapshot v3, one dataset per source (licence pass-through phase 2): off, or built beside v2 with no reader."""
+    mode: str = "off"
+    stop_after_minutes: int = 160
+
+
+@dataclass(frozen=True)
 class Publishing:
     snapshots: SnapshotSettings
     load: LoadSettings
     storage: StorageSettings
+    v3: V3Settings = V3Settings()
+    own_licence: dict = None  # lei-commons's own part's licence record (lc_core.licence)
 
     def as_dict(self) -> dict:
         from dataclasses import asdict
@@ -126,15 +137,38 @@ def _section(data, name, spec):
     return out
 
 
+def _v3(data) -> V3Settings:
+    section = data.get("snapshot_v3")
+    if not isinstance(section, dict) or set(section) != {"mode", "stop_after_minutes"}:
+        raise ConfigError("snapshot_v3: needs mode and stop_after_minutes, and nothing else")
+    mode, minutes = section["mode"], section["stop_after_minutes"]
+    mode = "off" if mode is False else mode  # YAML reads a bare off as false
+    if mode not in V3_MODES:
+        raise ConfigError(f"snapshot_v3.mode: must be one of {', '.join(V3_MODES)}")
+    low, high = V3_STOP_MINUTES
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or not low <= minutes <= high:
+        raise ConfigError(f"snapshot_v3.stop_after_minutes: must be a whole number between {low} and {high}")
+    return V3Settings(mode, minutes)
+
+
+def _own_licence(data) -> dict:
+    from .licence import LicenceError, validate
+
+    try:
+        return validate(data.get("own_licence"), "lei-commons")
+    except LicenceError as exc:
+        raise ConfigError(f"own_licence: {exc}") from exc
+
+
 def parse(data) -> Publishing:
     if not isinstance(data, dict) or data.get("version") != 1:
         raise ConfigError("version: must be 1")
-    unknown = set(data) - {"version", "snapshots", "load", "storage"}
+    unknown = set(data) - {"version", "snapshots", "load", "storage", "snapshot_v3", "own_licence"}
     if unknown:
         raise ConfigError(f"unknown sections {', '.join(sorted(unknown))}")
     return Publishing(SnapshotSettings(**_section(data, "snapshots", SNAPSHOT_SETTINGS)),
                       LoadSettings(**_section(data, "load", LOAD_SETTINGS)),
-                      StorageSettings(**_section(data, "storage", STORAGE_SETTINGS)))
+                      StorageSettings(**_section(data, "storage", STORAGE_SETTINGS)), _v3(data), _own_licence(data))
 
 
 def default_path() -> Path:

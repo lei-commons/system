@@ -59,14 +59,14 @@ def upload_day(bucket, out: Path, manifest: dict) -> dict:
     return {"uploaded": uploaded, "reused": reused, "bytes": sent}
 
 
-def upload_state(data_bucket, out: Path, date: str) -> None:
+def upload_state(data_bucket, out: Path, date: str, prefix: str = STATE_PREFIX) -> None:
     """Tomorrow's state, so tomorrow's build can find what changed. state.json goes last."""
     state = out / "state"
     meta = json.loads((state / "state.json").read_text(encoding="utf-8"))
     for name in meta["files"]:
-        data_bucket.blob(f"{STATE_PREFIX}/{date}/{name}").upload_from_filename(str(state / name))
-    data_bucket.blob(f"{STATE_PREFIX}/{date}/state.json").upload_from_filename(str(state / "state.json"),
-                                                                               content_type="application/json")
+        data_bucket.blob(f"{prefix}/{date}/{name}").upload_from_filename(str(state / name))
+    data_bucket.blob(f"{prefix}/{date}/state.json").upload_from_filename(str(state / "state.json"),
+                                                                         content_type="application/json")
 
 
 def point_latest(bucket, manifest: dict) -> dict:

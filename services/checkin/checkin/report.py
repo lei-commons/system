@@ -56,6 +56,11 @@ def _span(m) -> str:
     return "?" if m is None else f"{m // 60} h {m % 60:02d} min" if m >= 60 else f"{m} min"
 
 
+def v3_outcome(events: list):
+    """The build's last word on snapshot v3 (lc_publish.shadow): its v3-built or v3-dropped event, or None."""
+    return next((e for e in reversed(events) if e.get("event") in ("v3-built", "v3-dropped")), None)
+
+
 def _last(events: list, name: str):
     found = [e for e in events if e.get("event") == name]
     return found[-1] if found else None
@@ -353,6 +358,9 @@ def judge(facts: dict, settings: dict) -> dict:
     for job, name in (("build-snapshot", "dedi-failed"), ("dedi-check", "dedi-check-failed")):
         if _last(events.get(job, []), name):
             flag(ATTENTION, f"DeDi: {name}")
+    v3 = v3_outcome(events.get("build-snapshot", []))
+    if v3 and v3["event"] == "v3-dropped":
+        flag(ATTENTION, f"snapshot v3 (shadow) was dropped for the day, v2 isn't affected: {v3.get('reason') or 'no reason given'}")
     stages = sorted({e.get("stage") or "cycle" for e in facts.get("workflowEvents", []) if e.get("event") == "checkin-failed"})
     if stages:
         flag(ATTENTION, f"the check-in couldn't run ({' and '.join(stages)} stage{'s' if len(stages) > 1 else ''})")
@@ -418,6 +426,9 @@ def summary(facts: dict, judged: dict) -> dict:
     unmapped = facts.get("unmappedStatus")
     if unmapped is not None:
         other += f"; unmapped status words {len(unmapped)} ({_n(sum(unmapped.values()))} records)"
+    v3 = v3_outcome(events.get("build-snapshot", []))
+    if v3 and v3["event"] == "v3-built":
+        other += f"; v3 (shadow) {v3.get('kind')}, {_n(v3.get('records', 0))} records as in v2"
     dedi = _last(events.get("dedi-check", []), "dedi-check-ok")
     other += "; DeDi check ok" if dedi else ""
     lines = {"subject": subject, "cycle": line, "issues": "; ".join(judged["issues"]) or "none",

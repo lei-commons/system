@@ -129,3 +129,11 @@ def test_scrub_keeps_our_words_and_takes_out_values():
     assert evidence.scrub(text) == "bad date '<value>' for <email> at https://h.example/p/q, phone <digits>"
     assert evidence.frame('File "/usr/lib/python3.12/runpy.py", line 88, in _run_code') == "runpy.py:88 in _run_code"
     assert evidence.frame("    raise busy.error from None") is None
+
+
+def test_a_dropped_snapshot_v3_is_an_issue_of_ours():
+    dropped = entry("build-snapshot", {"event": "v3-dropped", "date": DAY, "reason": "Broken"})
+    cloud = Cloud(jobs=GOOD_JOBS + [dropped])
+    out, _ = final(cloud)
+    issue = next(v for k, v in cloud.register["issues"].items() if "v3" in k)
+    assert issue["class"] == "ours" and "v3-dropped" in str(issue) and "v3 (shadow)" in out["issues"]

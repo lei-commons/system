@@ -95,6 +95,13 @@ def observations(facts: dict, judged: dict, sources: list) -> list:
             out.append(_failing("dedi", job, f"DeDi ({job})", state="failed", error=name, job=job))
         elif events.get(job):
             out.append(_ok("dedi", job, f"DeDi ({job})"))
+    from .report import v3_outcome
+
+    v3 = v3_outcome(events.get("build-snapshot", []))  # in shadow beside v2: nothing reads it, but a drop breaks its run
+    if v3 and v3["event"] == "v3-dropped":
+        out.append(_failing("v3", "build-snapshot", "snapshot v3 (shadow)", state="failed", error="v3-dropped", job="build-snapshot"))
+    elif v3:
+        out.append(_ok("v3", "build-snapshot", "snapshot v3 (shadow)"))
     stages = sorted({e.get("stage") or "cycle" for e in facts.get("workflowEvents", []) if e.get("event") == "checkin-failed"})
     for stage in ("cycle", "final"):
         if stage in stages:

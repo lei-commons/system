@@ -42,7 +42,8 @@ JOB_EVENTS = ("done", "already-done", "failed", "held", "source-unavailable", "b
               "parts-filled", "parts-kept", "parts-waiting", "parts-stale", "parts-failed",
               "incremental-failed", "dedi-check-ok", "dedi-check-failed", "fallback-used", "busy", "halted",
               "recovery-started", "recovery-not-started", "checkin-cycle", "denied", "web-claims-run",
-              "waiting-for-credential", "waiting-for-credential-access", "waiting-for-gateway", "anomalies")
+              "waiting-for-credential", "waiting-for-credential-access", "waiting-for-gateway", "anomalies",
+              "v3-built", "v3-dropped", "v3-waiting")
 WORKFLOW_EVENTS = ("source-failed", "trial-failed", "source-recovered-by-browser", "browser-fallback-failed",
                    "dedi-check-failed", "web-claims-failed", "checkin-failed")
 # Only these fields of an event are kept: counts, states, names and error types, never a message.

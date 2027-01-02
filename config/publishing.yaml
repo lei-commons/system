@@ -23,6 +23,27 @@ snapshots:
   # at 97M records, so 4 to start with; the timings event gives the memory used (worker_peak_mb, peak_mb). 1 to 16.
   build_processes: 4
 
+# Snapshot v3: each source's data as its own dataset under its own licence (licence pass-through phase 2; docs
+# repository, 04-designs/licence-phase-2-plan.md). In shadow, the build also makes v3 and keeps it in its own place in
+# the private bucket; nothing reads it. An error in v3, or too little time, drops v3 for the day and never touches v2.
+snapshot_v3:
+  mode: shadow                  # "off" or shadow
+  stop_after_minutes: 160       # v3 is dropped for the day if it isn't finished this long after the build started (the job's limit: config/cycle.yaml). 10 to 1440
+
+# The licence of lei-commons's own part of a snapshot: directory IDs, the links between sources' records, the pointers to
+# the preferred values, and the schema. Never a source's data. (Licence pass-through design §3.3; owner, 2026-12-06.)
+own_licence:
+  id: CC-BY-4.0
+  name: Creative Commons Attribution 4.0 International
+  version: "4.0"
+  url: https://creativecommons.org/licenses/by/4.0/
+  stated: true
+  class: open-attribution
+  permissions: {commercial: true, adaptation: true, redistribution: true, share_alike: false, attribution: true, indicate_changes: true, no_endorsement: true}
+  attribution_text: "lei-commons (Networks For Humanity International), CC BY 4.0"
+  verified_by: owner
+  verified_on: "2026-12-06"
+
 storage:
   # The data bucket is versioned too: every overwrite of an ingestion shard keeps the old
   # copy. Old versions older than this are deleted (Terraform). The ledgers keep the history.

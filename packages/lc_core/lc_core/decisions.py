@@ -79,6 +79,14 @@ def _event(actor: str, record: dict) -> Event | None:
     if kind == "built":
         reason = f"{_n(record.get('records', 0))} records, {_n(record.get('relationships', 0))} relationships"
         return Event(actor, "built", f"snapshot {record.get('date', '')}".strip(), "done", reason, refs=_refs(record))
+    if kind == "v3-built":  # lc_publish.shadow: made beside v2, read by nothing
+        reason = (f"{_n(record.get('datasets', 0))} datasets, {_n(record.get('records', 0))} records, the same as v2's; "
+                  "in shadow, nothing reads it")
+        return Event(actor, "built", f"snapshot v3 {record.get('date', '')}".strip(), "done", reason, refs=_refs(record))
+    if kind in ("v3-dropped", "v3-waiting"):
+        why = " ".join(str(record.get("reason") or "").split())[:300]
+        return Event(actor, "built", f"snapshot v3 {record.get('date', '')}".strip(),
+                     "failed" if kind == "v3-dropped" else "skipped", why or kind, refs=_refs(record))
     if kind == "loaded":
         reason = f"{_n(record.get('records', 0))} records loaded in {record.get('seconds', 0)} s"
         return Event(actor, "loaded", f"snapshot {record.get('date', '')}".strip(), "done", reason, refs=_refs(record))

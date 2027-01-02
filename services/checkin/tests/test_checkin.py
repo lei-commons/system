@@ -301,3 +301,17 @@ def test_a_check_in_that_could_not_run_is_said_once_with_its_stages():
     out, _ = go(FakeCloud(flow=flow))
     assert out["issues"].count("the check-in couldn't run") == 1
     assert "the check-in couldn't run (cycle and final stages)" in out["issues"]
+
+
+def test_snapshot_v3_dropped_for_the_day_is_said_and_a_built_one_is_shown():
+    built = entry("build-snapshot", {"event": "v3-built", "kind": "changes", "records": 54597057})
+    dropped = entry("build-snapshot", {"event": "v3-dropped", "date": DAY, "reason": "not finished 120 minutes after the build started"},
+                    ts="2026-11-29T03:30:00Z")
+    again = entry("build-snapshot", {"event": "v3-built", "kind": "full", "records": 54597057}, ts="2026-11-29T04:00:00Z")
+    out, _ = go(FakeCloud(jobs=GOOD_JOBS + [built]))
+    assert out["verdict"] == "ok" and "v3 (shadow) changes, 54,597,057 records as in v2" in out["other"]
+    out, _ = go(FakeCloud(jobs=GOOD_JOBS + [built, dropped]))
+    assert out["verdict"] == "attention" and "v3 (shadow)" not in out["other"]
+    assert "snapshot v3 (shadow) was dropped for the day, v2 isn't affected: not finished 120 minutes" in out["issues"]
+    out, _ = go(FakeCloud(jobs=GOOD_JOBS + [dropped, again]))  # a later build that day made it
+    assert out["verdict"] == "ok" and "v3 (shadow) full" in out["other"]

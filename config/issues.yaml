@@ -16,7 +16,7 @@
 # - owner:     needs the owner (an approval, a credential, a refusal to take up with the source). Emailed the day it opens.
 #
 # Rules: the first whose `when` matches an outcome decides its class. `when` compares fields of the outcome:
-# component (source, trial, quality, web-claims, cycle, dedi, checkin, github, network), state, error (an
+# component (source, trial, quality, web-claims, cycle, dedi, v3, checkin, github, network), state, error (an
 # exception's type), status (HTTP status; "5xx" matches 500-599, null matches "no status"), rule (the gateway's conduct
 # rule), refused, outcome, waiting, auto. A list matches any of its values. `hold: true` holds the source's job (for
 # the images in holds.images). `action` is what the register shows as the next step ({status}, {error}, {rule} filled in).

@@ -34,12 +34,35 @@ def test_the_repository_settings_are_valid_and_x_defaults_to_seven():
     (lambda d: d.pop("load"), "load: missing"),
     (lambda d: d.update(version=2), "version"),
     (lambda d: d.update(extra={}), "unknown sections"),
+    (lambda d: d.pop("snapshot_v3"), "snapshot_v3: needs mode"),
+    (lambda d: d["snapshot_v3"].update(mode="on"), "must be one of off, shadow"),
+    (lambda d: d["snapshot_v3"].update(mode=True), "must be one of off, shadow"),
+    (lambda d: d["snapshot_v3"].update(stop_after_minutes=5), "between 10 and"),
+    (lambda d: d["snapshot_v3"].update(stop_after_minutes=True), "whole number"),
+    (lambda d: d["snapshot_v3"].update(extra=1), "nothing else"),
+    (lambda d: d.pop("own_licence"), "own_licence"),
+    (lambda d: d["own_licence"].update({"class": "share-alike"}), "own_licence"),
 ])
 def test_bad_settings_are_refused(edit, why):
     data = repo_settings()
     edit(data)
     with pytest.raises(ConfigError, match=why):
         publishing.parse(data)
+
+
+def test_snapshot_v3s_setting_and_our_own_licence():
+    data = repo_settings()
+    assert publishing.parse(data).v3.mode in publishing.V3_MODES
+    for off in ("off", False):  # YAML reads a bare off as false
+        data["snapshot_v3"]["mode"] = off
+        assert publishing.parse(data).v3.mode == "off"
+    own = publishing.parse(data).own_licence
+    assert (own["id"], own["class"], own["permissions"]["attribution"]) == ("CC-BY-4.0", "open-attribution", True)
+
+
+def test_v3_stops_well_before_the_builds_own_limit():
+    limits = yaml.safe_load((publishing.default_path().parent / "cycle.yaml").read_text())["timeouts_minutes"]
+    assert publishing.load().v3.stop_after_minutes <= 0.7 * limits["build-snapshot"]
 
 
 def test_an_unreadable_file_is_a_config_error(tmp_path):

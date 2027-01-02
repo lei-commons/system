@@ -359,7 +359,7 @@ def _read_ahead(readers: dict, shards: int, depth: int):
 
 def build_sharded(readers: dict, out: Path, date: str, *, settings, previous: dict = None, state: dict = None,
                   relationships=None, decision_log=None, shards: int = SHARDS, force_full: str = None,
-                  timings: dict = None, opener=None) -> dict:
+                  timings: dict = None, opener=None, shadow=None) -> dict:
     """Build the day into ``out`` and return its manifest.
 
     ``readers`` maps a source id to ``read(n)``, its records in shard n. ``previous`` is the last
@@ -373,6 +373,9 @@ def build_sharded(readers: dict, out: Path, date: str, *, settings, previous: di
     A day planned as changes only doesn't write its parts, only computes their roots. Should its changes turn out
     to be more than ``full_when_changes_exceed`` of the records, it is built once more with its parts, as a full
     snapshot.
+
+    ``shadow`` (lc_publish.shadow.Shadow) is given every shard too, and makes snapshot v3 from the same pass. It never
+    raises, and nothing here depends on it.
     """
     if (previous is None) != (state is None):
         raise ValueError("previous and state go together")
@@ -380,10 +383,14 @@ def build_sharded(readers: dict, out: Path, date: str, *, settings, previous: di
     spent = Counter()  # seconds per stage and the peak memory, for the job's timings event (never in the manifest)
     options = dict(settings=settings, previous=previous, state=state, relationships=relationships,
                    decision_log=decision_log, shards=shards, opener=opener, spent=spent)
-    manifest = _build(readers, out, date, decided, **options)
+    if shadow:
+        shadow.begin(decided)
+    manifest = _build(readers, out, date, decided, shadow=shadow, **options)
     if manifest is None:  # a changes day with too many changes
         for reader in (state or {}).values():
             reader.restart()
+        if shadow:
+            shadow.v2_writes_parts_after_all()
         manifest = _build(readers, out, date, decided, write_parts=True, **options)
     if timings is not None:
         timings.update({k: round(v) for k, v in spent.items()})
@@ -391,7 +398,7 @@ def build_sharded(readers: dict, out: Path, date: str, *, settings, previous: di
 
 
 def _build(readers, out, date, decided, *, settings, previous, state, relationships, decision_log, shards, opener, spent,
-           write_parts=None):
+           write_parts=None, shadow=None):
     """One pass over every shard; None if the day must be built again with its parts (see build_sharded)."""
     from .workers import diff_rows, peak_mb, results, split_leaves, state_table
 
@@ -432,7 +439,8 @@ def _build(readers, out, date, decided, *, settings, previous, state, relationsh
         mark = clock()
         for shard in results(readers, shards, layout=layout, state=state[ENTITY_KIND] if state else None,
                              tables=write_parts, depth=depth, processes=getattr(settings, "build_processes", 1),
-                             opener=opener):
+                             opener=opener, v3=shadow.work_for_shards() if shadow else None,
+                             v3_on=shadow.active if shadow else lambda: False):
             spent["wait_s"] += clock() - mark  # with worker processes: how long this process waited for the next shard
             mark = clock()
             spent.update(shard.spent)
@@ -447,6 +455,8 @@ def _build(readers, out, date, decided, *, settings, previous, state, relationsh
             for name, (info, rows, leaves, table) in shard.parts.items():
                 parts[ENTITY_KIND].add(name, info, rows, split_leaves(leaves), table)
             record_changes(ENTITY_KIND, shard.changes, shard.counted, shard.state)
+            if shadow:
+                shadow.add(shard)
             spent["write_s"] += clock() - mark
             mark = clock()
         rel_total = 0
@@ -454,6 +464,8 @@ def _build(readers, out, date, decided, *, settings, previous, state, relationsh
 
         def relationship_changes(n, rows, leaves):
             old = state[RELATIONSHIP_KIND].shard(n) if state else None
+            if shadow:
+                shadow.add_relationships(n, rows, leaves, old)  # before the next line uses ``old`` up
             changed, ops = diff_rows(rows, "relationshipId", leaves, old)
             record_changes(RELATIONSHIP_KIND, changed, ops, state_table(n, rows, "relationshipId", leaves))
 
