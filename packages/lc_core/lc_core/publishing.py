@@ -39,7 +39,7 @@ STORAGE_SETTINGS = {
 }
 # Settings with a fixed choice of words. ``parts``: whether load-db also keeps each source's own values (licence pass-through
 # phase 3, lc_directory.parts). It may be left out, which is "off", until it is switched on.
-LOAD_CHOICES = {"parts": ("off", "beside")}
+CHOICES = {"load": {"parts": ("off", "beside")}}
 LOAD_SETTINGS = {
     "incremental": (bool, None, None),
     "incremental_max_days": (int, 1, 366),
@@ -92,11 +92,11 @@ class Publishing:
         return asdict(self)
 
 
-def _section(data, name, spec, choices=None):
+def _section(data, name, spec):
     section = data.get(name)
     if not isinstance(section, dict):
         raise ConfigError(f"{name}: missing")
-    choices = choices or {}
+    choices = CHOICES.get(name, {})
     unknown = set(section) - set(spec) - set(choices)
     if unknown:
         raise ConfigError(f"{name}: unknown settings {', '.join(sorted(unknown))}")
@@ -133,7 +133,7 @@ def parse(data) -> Publishing:
     if unknown:
         raise ConfigError(f"unknown sections {', '.join(sorted(unknown))}")
     return Publishing(SnapshotSettings(**_section(data, "snapshots", SNAPSHOT_SETTINGS)),
-                      LoadSettings(**_section(data, "load", LOAD_SETTINGS, LOAD_CHOICES)),
+                      LoadSettings(**_section(data, "load", LOAD_SETTINGS)),
                       StorageSettings(**_section(data, "storage", STORAGE_SETTINGS)))
 
 

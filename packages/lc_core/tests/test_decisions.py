@@ -182,6 +182,19 @@ def test_a_decision_outside_the_fixed_set_is_kept_and_nothing_overwrites(tmp_pat
         write_events(bucket, [])
 
 
+def test_keeping_the_sources_parts_is_logged_with_its_outcome():
+    from lc_core.decisions import _event as event_of
+
+    def decision(name, **more):
+        found = event_of("load-db", {"event": name, "date": "2027-01-08", **more})
+        return found.decision, found.reason
+
+    assert decision("parts-filled", linked=1234)[0] == decision("parts-kept", linked=1234)[0] == "done"
+    assert "1,234 records" in decision("parts-filled", linked=1234)[1]
+    assert decision("parts-waiting", reason="no v3") == ("skipped", "no v3")
+    assert decision("parts-stale", reason="x") == decision("parts-failed", reason="x") == ("failed", "x")
+
+
 def test_the_owners_actions_are_written_into_the_chain():
     from lc_core.owner import GoogleBackend
 
@@ -208,16 +221,3 @@ def test_a_recovery_run_started_by_the_check_in_is_a_decision():
     r({"event": "checkin-report", "verdict": "failed"})
     assert [(e.action, e.subject, e.decision, e.reason) for e in r.events] == [
         ("started", "a recovery run of the daily cycle", "done", "load-db stopped the cycle")]
-
-
-def test_keeping_the_sources_parts_is_logged_with_its_outcome():
-    from lc_core.decisions import _event as event_of
-
-    def decision(name, **more):
-        found = event_of("load-db", {"event": name, "date": "2027-01-08", **more})
-        return found.decision, found.reason
-
-    assert decision("parts-filled", linked=1234)[0] == decision("parts-kept", linked=1234)[0] == "done"
-    assert "1,234 records" in decision("parts-filled", linked=1234)[1]
-    assert decision("parts-waiting", reason="no v3") == ("skipped", "no v3")
-    assert decision("parts-stale", reason="x") == decision("parts-failed", reason="x") == ("failed", "x")
