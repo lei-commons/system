@@ -7,6 +7,8 @@ address, so those records are dropped here, before anything is stored.
 
 from __future__ import annotations
 
+import re
+
 from lc_core import gleif_identity
 from lc_core.directory_id import mint
 
@@ -32,8 +34,19 @@ def _names(entity):
     return [n for n in names if n]
 
 
-def _date(value):
-    return value[:10] if value else None
+# An Indian corporate identity number (CIN) carries its company's year of incorporation: listing, five-digit
+# activity code, state, year, type, six-digit serial ("U12345MH2020PTC000001"). Some LEI records give that company's
+# creation date with the century lost ("0020-11-27"); the CIN says which century it is.
+CIN = re.compile(r"[LU]\d{5}[A-Z]{2}((?:18|19|20)\d{2})[A-Z]{3}\d{6}")
+
+
+def _date(value, number=None):
+    day = value[:10] if value else None
+    if day and day.startswith("00") and number:
+        cin = CIN.fullmatch(str(number).strip().upper())
+        if cin and cin.group(1)[2:] == day[2:4]:  # the same year, only its century missing
+            return cin.group(1) + day[4:]
+    return day
 
 
 def lei_id(country: str, lei: str) -> str:
@@ -86,7 +99,7 @@ def to_record(raw: dict) -> dict:
         "legalAddress": address,
         "headquartersAddress": _address(entity.get("headquartersAddress")),
         "legalStatus": entity.get("status"),
-        "incorporationDate": _date(entity.get("creationDate")),
+        "incorporationDate": _date(entity.get("creationDate"), number),
     }
     if not record["legalName"]:
         raise Skip("no legal name")

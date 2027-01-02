@@ -63,3 +63,41 @@ def test_read_zip_streams_rows():
 def test_archive_must_hold_exactly_one_csv(names):
     with pytest.raises(ValueError):
         list(read_zip(zipped([ROW], names)))
+
+
+def indian(number, created):
+    return {**ROW, "Entity.LegalAddress.Country": "IN", "Entity.LegalAddress.Region": "IN-TG",
+            "Entity.LegalJurisdiction": "IN", "Entity.RegistrationAuthority.RegistrationAuthorityID": "",
+            "Entity.RegistrationAuthority.OtherRegistrationAuthorityID": "Some register",
+            "Entity.RegistrationAuthority.RegistrationAuthorityEntityID": number,
+            "Entity.EntityCreationDate": created}
+
+
+@pytest.mark.parametrize("number, created, expected", [
+    # the century lost, and the CIN's year agrees: repaired
+    ("U12345MH2020PTC000001", "0020-11-27T00:00:00Z", "2020-11-27"),
+    ("u12345wb2021ptc000002", "0021-03-18", "2021-03-18"),
+    ("L12345MH1973PLC000003", "0073-05-01", "1973-05-01"),
+    # left as published (the screen withholds what is still impossible): the CIN's year differs, the number is no
+    # CIN, there is no number, or the date already has its century
+    ("U12345MH2020PTC000001", "0019-11-27", "0019-11-27"),
+    ("AAB-1234", "0020-11-27", "0020-11-27"),
+    ("01234567", "0020-11-27", "0020-11-27"),
+    ("", "0020-11-27", "0020-11-27"),
+    ("U12345MH2020PTC000001", "2020-11-27", "2020-11-27"),
+    ("U12345MH2020PTC000001", "0001-01-01", "0001-01-01"),
+])
+def test_a_creation_date_missing_its_century_takes_it_from_the_cin(number, created, expected):
+    assert to_record(to_api_shape(indian(number, created)))["incorporationDate"] == expected
+
+
+def test_a_repaired_date_passes_the_screen_and_an_unconfirmed_one_is_still_withheld():
+    from datetime import date
+
+    from lc_ingest.repair import Screen
+
+    s = Screen(date(2027, 1, 2), scope="run", sink=[].append)
+    fixed = s.fields(to_record(to_api_shape(indian("U12345MH2020PTC000001", "0020-11-27"))))
+    assert fixed["incorporationDate"] == "2020-11-27"
+    still = s.fields(to_record(to_api_shape({**indian("AAB-1234", "0020-11-27"), "LEI": "529900T8BM49AURSDO55"})))
+    assert "incorporationDate" not in still
