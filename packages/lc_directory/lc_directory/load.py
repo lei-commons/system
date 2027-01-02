@@ -15,6 +15,7 @@ import re
 import secrets
 import time
 
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from psycopg import sql
 
@@ -107,12 +108,17 @@ ENTITY_TABLE_COLUMNS = [c for _, c, _ in ENTITY_COLUMNS] + ["country", "names_te
 RELATIONSHIP_TABLE_COLUMNS = [c for _, c in RELATIONSHIP_COLUMNS]
 
 
-def _entity_rows(path, with_op=False):
+def _entity_rows(path, with_op=False, only=None):
     """Table rows from a parts file (or a changes file, with its op first). Country comes from the
-    file's ``country`` column (v2), or from its name (v1 files are named after their country)."""
+    file's ``country`` column (v2), or from its name (v1 files are named after their country). ``only``: an Arrow array
+    of the directory IDs to take; the others are passed over without making rows of them."""
     match = COUNTRY.search(str(path))
     named = match.group(1) if match else "XX"
     for batch in pq.ParquetFile(path).iter_batches(batch_size=20_000):
+        if only is not None:
+            batch = batch.filter(pc.is_in(batch.column("directoryId"), value_set=only))
+            if not batch.num_rows:
+                continue
         data = batch.to_pydict()
         has_country = "country" in data
         for i in range(batch.num_rows):
@@ -205,12 +211,17 @@ def _apply(cur, schema, kind, files, expected: dict, day: str) -> dict:
     return got
 
 
-def apply_steps(cur, schema, steps) -> dict:
-    """Apply each day's changes in order. ``steps`` yields (date, entity files, relationship files, manifest changes)."""
+def apply_steps(cur, schema, steps, beside=None) -> dict:
+    """Apply each day's changes in order. ``steps`` yields (date, entity files, relationship files, manifest changes).
+    ``beside`` (lc_directory.parts.Beside) keeps each source's part in step, before and after each day."""
     totals = {"days": 0, "added": 0, "changed": 0, "deleted": 0}
     for day, entity_files, relationship_files, expected in steps:
+        if beside:
+            beside.before(cur, schema, day)
         got = _apply(cur, schema, "entities", entity_files, expected, day)
         _apply(cur, schema, "relationships", relationship_files, expected, day)
+        if beside:
+            beside.after(cur, schema, day)
         totals["days"] += 1
         for op, name in (("add", "added"), ("change", "changed"), ("delete", "deleted")):
             totals[name] += got[op]
@@ -254,14 +265,14 @@ def live_meta(conn):
     return {"date": row[0], "snapshotRoot": row[1], "loadVersion": row[2]} if row else None
 
 
-def load_incremental(conn, steps, meta: dict, vacuum_after=True) -> dict:
+def load_incremental(conn, steps, meta: dict, vacuum_after=True, beside=None) -> dict:
     """Apply the days' changes to the live directory in one transaction, then check and commit.
 
     Raises LoadMismatch (or a database error) with nothing committed."""
     timer = time.monotonic()
     try:
         with conn.cursor() as cur:
-            totals = apply_steps(cur, LIVE, steps)
+            totals = apply_steps(cur, LIVE, steps, beside)
             applied = time.monotonic()
             _check_counts(cur, LIVE, meta)
             if meta.get("sources") is not None:

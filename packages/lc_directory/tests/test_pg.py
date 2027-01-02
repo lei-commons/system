@@ -250,7 +250,7 @@ def test_a_filtered_word_search_is_one_index_lookup(loaded, d):
     from lc_directory.pg import text_match
 
     match, params, row_filter, row_params = text_match("many", country="GB")
-    assert params == ["many", "c=gb"] and row_params == ["GB"]  # looked up in the index, and checked exactly
+    assert params == ["many", "c=gb"] and row_params == [["GB"]]  # looked up in the index, and checked exactly
     with psycopg.connect(DSN) as conn:
         conn.execute("SET enable_seqscan = off")
         rows = conn.execute(f"EXPLAIN SELECT directory_id FROM live.entities WHERE search @@ {match}", params).fetchall()
