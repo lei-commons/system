@@ -39,6 +39,7 @@ WORKFLOW = "daily-cycle"
 JOB_EVENTS = ("done", "already-done", "failed", "held", "source-unavailable", "bad-download", "download-recovered",
               "download-failed", "gleif-rekeyed", "mapping-upgrade", "quality", "trial-invalid", "trial-invalidated",
               "built", "timings", "log-sealed", "log-unsealed", "dedi-published", "dedi-failed", "loaded",
+              "parts-filled", "parts-kept", "parts-waiting", "parts-stale", "parts-failed",
               "incremental-failed", "dedi-check-ok", "dedi-check-failed", "fallback-used", "busy", "halted",
               "recovery-started", "recovery-not-started", "checkin-cycle", "denied", "web-claims-run",
               "waiting-for-credential", "waiting-for-credential-access", "waiting-for-gateway", "anomalies")

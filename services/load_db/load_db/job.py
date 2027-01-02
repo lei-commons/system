@@ -22,6 +22,8 @@ import time
 from lc_core.control import SystemHalted, require_running
 from lc_core.decisions import Recorder, failure
 
+from .parts import Parts
+
 COMPONENT = "job:load-db"
 OK = ("loaded", "already-loaded", "halted", "no-snapshot", "busy")
 
@@ -44,7 +46,7 @@ def _sha256(path):
     return "sha256:" + h.hexdigest()
 
 
-def _fetcher(bucket, work):
+def _fetcher(bucket, work, prefix=""):
     """Download files one at a time, removing each after use: the disk is memory on Cloud Run,
     and a 24-million-record snapshot is several GB (the 2026-11-10 load ran out of memory).
     Each item is an object name, or a manifest entry whose SHA-256 is checked before use."""
@@ -52,7 +54,7 @@ def _fetcher(bucket, work):
         for item in items:
             obj = item["object"] if isinstance(item, dict) else item
             local = os.path.join(work, obj.replace("/", "_"))
-            bucket.blob(obj).download_to_filename(local)
+            bucket.blob(prefix + obj).download_to_filename(local)
             if isinstance(item, dict) and _sha256(local) != item["sha256"]:
                 os.remove(local)
                 raise DamagedFile(f"{obj} doesn't match the SHA-256 in its manifest")
@@ -110,32 +112,42 @@ def run(*, bucket, connect, readers, gate=lambda: require_running(COMPONENT), lo
         plan = plan_load(read_manifest, manifest, live, incremental=settings.incremental,
                          max_days=settings.incremental_max_days, max_fraction=settings.incremental_max_fraction,
                          load_version=LOAD_VERSION)
+        kept = Parts(bucket, conn, readers, log) if settings.parts == "beside" else None
         if plan["mode"] == "already-loaded":
             log({"event": "already-loaded", "date": latest["date"]})
+            if kept:
+                kept.finish(manifest["date"])
             return "already-loaded"
         started = time.time()
         with tempfile.TemporaryDirectory(prefix="load-") as work:
             fetched = _fetcher(bucket, work)
             if plan["mode"] == "incremental":
+                beside = kept.beside(live["date"], [m["date"] for m in plan["steps"]], work) if kept else None
                 try:
                     counts = load_incremental(conn, _steps(fetched, plan["steps"]), _meta(manifest),
-                                              vacuum_after=settings.vacuum_after_incremental)
+                                              vacuum_after=settings.vacuum_after_incremental, beside=beside)
                     log({"event": "loaded", "mode": "incremental", "date": manifest["date"], "from": live["date"],
                          "seconds": round(time.time() - started), **counts})
-                    return "loaded"
+                    done = True
                 except Exception as exc:  # rolled back: the database still serves the day it held
                     log({"event": "incremental-failed", "error": type(exc).__name__, "reason": str(exc)[:300]})
                     if not settings.fallback_to_full or not isinstance(exc, (LoadMismatch, _db_errors())):
                         raise  # a damaged file would be as damaged for a full load
                     chain = from_anchor(read_manifest, manifest)
                     plan = {"mode": "full", "anchor": chain[0], "steps": chain[1:], "why": "the incremental load failed a check"}
-                    started = time.time()
+                    started, done = time.time(), False
+                if done:  # outside the try: nothing about the parts can send a good load to a full one
+                    if kept:
+                        kept.finish(manifest["date"])
+                    return "loaded"
             anchor = plan["anchor"]
             counts = load(conn, fetched([f for f in anchor["files"] if f["kind"] == "entities"]),
                           fetched([f for f in anchor["files"] if f["kind"] == "relationships"]),
                           _meta(manifest), readers=readers, steps=_steps(fetched, plan["steps"]))
     log({"event": "loaded", "mode": "full", "why": plan["why"], "date": manifest["date"], "anchor": anchor["date"],
          "seconds": round(time.time() - started), **counts})
+    if kept:  # a full load takes hours of the job's time limit, and the parts need only minutes on any other run
+        log({"event": "parts-waiting", "date": manifest["date"], "reason": "a full load: the next run fills the parts"})
     return "loaded"
 
 

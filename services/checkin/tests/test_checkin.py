@@ -192,6 +192,16 @@ def test_unreadable_parts_are_named_never_taken_as_fine():
     assert out["verdict"] != "ok" and "could not read" in out["issues"] and "PermissionError" in out["issues"]
 
 
+def test_parts_that_werent_loaded_are_an_issue_only_if_still_so_at_the_end():
+    def issues(*events):
+        return go(FakeCloud(jobs=GOOD_JOBS + [entry("load-db", e) for e in events]))[0]["issues"]
+
+    stale, failed = {"event": "parts-stale", "error": "LoadMismatch"}, {"event": "parts-failed", "error": "DamagedFile"}
+    assert "the licence filter is off today" in issues(stale, failed) and "DamagedFile" in issues(stale, failed)
+    for fine in ([stale, {"event": "parts-filled"}], [{"event": "parts-kept"}], [{"event": "parts-waiting"}], []):
+        assert "licence filter" not in issues(*fine)  # mended by the same run, or nothing wrong
+
+
 def test_every_emailed_line_fits_one_alert_label():
     flow = [{"event": "source-failed", "job": "ingest-gleif"}] * 40
     many = SETTINGS | {"github": [f"lei-commons/ledger-x{i} sync" for i in range(60)]}

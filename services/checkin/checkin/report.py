@@ -356,6 +356,10 @@ def judge(facts: dict, settings: dict) -> dict:
     stages = sorted({e.get("stage") or "cycle" for e in facts.get("workflowEvents", []) if e.get("event") == "checkin-failed"})
     if stages:
         flag(ATTENTION, f"the check-in couldn't run ({' and '.join(stages)} stage{'s' if len(stages) > 1 else ''})")
+    parts = next((e for e in reversed(events.get("load-db", [])) if str(e.get("event", "")).startswith("parts-")), None)
+    if parts and parts["event"] in ("parts-failed", "parts-stale"):
+        flag(ATTENTION, "the sources' own parts weren't loaded, so the licence filter is off today; the directory itself isn't affected: "
+             + (parts.get("error") or "see the load's log"))
     if facts.get("late"):
         flag(ATTENTION, "the day's own final check-in didn't run; this summary comes from the next day's watchdog")
     if facts.get("unavailable"):

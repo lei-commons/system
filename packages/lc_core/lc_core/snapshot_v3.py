@@ -31,6 +31,7 @@ SCHEMAS = {ENTITIES: "lei-commons/part-normalised/v3", LINKS: "lei-commons/links
            RELATIONSHIPS: "lei-commons/relationships/v3"}
 NORMALISED = "normalised"
 DOCUMENTS = ("DATASET.json", "LICENSE.txt")  # published beside each dataset's files
+BUCKET_PREFIX = "v3/"  # in the snapshots bucket: v3's own latest.json, days and parts, beside v2's
 METADATA_KEY = b"lei-commons"  # the Parquet key-value metadata entry holding file_header, as JSON
 COUNTRY = re.compile(r"^[A-Z]{2}$")
 FILE = re.compile(r"^(?P<dataset>(?:[A-Z]{2}|relationships)/[a-z0-9][a-z0-9-]*)/part-(?P<part>\d{4})-of-(?P<of>\d{4})\.parquet$")

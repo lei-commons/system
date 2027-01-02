@@ -99,6 +99,12 @@ def _event(actor: str, record: dict) -> Event | None:
         reason = (f"{_n(record.get('absent', 0))} of {_n(record.get('total', 0))} records were in no part of the month's file "
                   "and are labelled absent from the source")
         return Event(actor, "reconciled", subject, "done", reason, refs=_refs(record))
+    if kind.startswith("parts-"):  # load_db.parts: each source's own values, beside the directory; never the load itself
+        decision = {"parts-filled": "done", "parts-kept": "done", "parts-waiting": "skipped"}.get(kind, "failed")
+        why = " ".join(str(record.get("reason") or "").split())[:300]
+        reason = why or f"{_n(record.get('linked', 0))} records from several sources, the same as the directory's"
+        return Event(actor, "kept each source's part for", f"snapshot {record.get('date', '')}".strip(), decision, reason,
+                     refs=_refs(record))
     if kind == "reconcile-skipped":
         return Event(actor, "reconciled", subject, "skipped", record.get("reason") or "skipped", refs=_refs(record))
     if kind == "exported":
